@@ -1,0 +1,10 @@
+/dist/
+/discodle-data/
+/discodle/
+/reading.v1
+/.vault-*
+*.test
+*.exe
+.env
+.env.*
+__pycache__/

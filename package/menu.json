@@ -1,0 +1,6 @@
+{
+  "name": "Discodle",
+  "action": "/var/local/kmc/bin/kpm",
+  "params": "launch discodle",
+  "exitmenu": true
+}

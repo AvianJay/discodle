@@ -1,12 +1,23 @@
-# Discodle 0.2 · Paperwhite 4
+# Discodle 0.3 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and launchers. Start it from **KUALA** or your Library. No KOReader, bot, browser or companion server.
 
-**Prototype status:** The packaged ARM binary opened and accepted touch-equivalent input under QEMU with a 1072 × 1448 virtual display. The automated tests use local data. Live Discord login, on-device installation, battery use and physical panel refresh have not been verified. This is a local KPM package, not a public repository listing.
+**Prototype status:** The packaged ARM binary opened and accepted touch-equivalent input under QEMU with a 1072 × 1448 virtual display. Automated tests use local data. Live Discord login, votes, app interactions, on-device installation, battery use and physical panel refresh have not been verified.
 
 ## Install
 
 Start with [KPM](https://github.com/KindleModding/KPM) supporting v2 packages, stock X11 and either [KUALA](https://github.com/kasparcode/kuala) or Library scriptlets already working. KUALA itself requires armhf firmware. Enable Wi-Fi for KPM index updates and check the reader's clock.
+
+**From a Kindle terminal** (kTerm/SSH), add the AvianJay repository once, then install:
+
+```sh
+/var/local/kmc/bin/kpm add-repo https://avianjay.sbs/shits/kindle/manifest.json
+/var/local/kmc/bin/kpm install discodle
+```
+
+Open **KUALA → Discodle**, use the Library entry or run `/var/local/kmc/bin/kpm launch discodle`. The custom repository is independent of KPM's default index.
+
+**USB alternative:**
 
 1. Extract the release ZIP. Copy `discodle.kpkg` to the **root of Kindle USB storage**, next to `documents`. Copy `documents/Install-Discodle.sh` into the existing `documents` folder. For a source build, use the matching files from `dist/`, **not** the installer template under `package/`.
 2. Eject safely. Tap **Install Discodle** in the Library. The script checks the package digest and runs KPM without a second confirmation. The checksum detects mismatched files; it is not a publisher signature.
@@ -28,8 +39,9 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - **Older** and **Newer** move by one screen. Each page fits the available space, groups consecutive messages from the same sender and reads from top to bottom. Tap the circular arrows to sync and return to the most recent posts. DM previews use cached conversations instead of fetching every inbox.
 - Tap the **reply arrow** beside a name or tap an individual post for full text, reply and reaction options. Tap an existing Unicode reaction chip to toggle it; black chips are yours. Tap **Image** for a grayscale preview.
 - Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Back discards a draft. Mention notifications are disabled. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
-- **繁體中文**: tap **注音** while composing, enter a syllable without tone marks and select a character. `›` cycles candidate groups. `ㄋㄧ` → `你`, `ㄏㄠ` → `好`. With no pending syllable the row offers Chinese punctuation. Backspace removes a pending symbol first. This is single-character input, not phrase prediction. UI labels are English.
-- Preview the first eligible non-spoiler PNG, JPEG or WebP attachment per post, up to 3 MiB, 3 megapixels and 4096 px per side. The reader reduces it to at most 840 px and 16 gray levels. Images are not saved. Refresh expired links with **Sync**.
+- **繁體中文**: tap **注音** for the Taiwanese Daqian layout. Type `ㄋㄧˇㄏㄠˇ` and choose **你好**. Use the arrows to change candidate pages. Space confirms the highlighted phrase while composing. A 141,559-phrase offline dictionary also suggests continuations. See [keyboard and prediction](docs/ime.md).
+- Tap an embed, forwarded post, system event or app card to read its paginated details. Polls use real answer IDs. Select answers, then **Submit vote**. A button or string select opens a confirmation sheet. Enable **Listen for a form** before sending if the app returns a text modal. Unsupported controls stay inactive. See [renderer and interactions](docs/renderer.md).
+- Tap a supported image, thumbnail, gallery item or sticker to fetch a static preview. Media is limited to 3 MiB, 3 megapixels and 4096 px per side. The reader reduces it to at most 840 px and 16 gray levels. Images are not saved to disk. Refresh expired links with **Sync**.
 
 ## Offline reading and power
 
@@ -45,13 +57,13 @@ The **power icon** closes the process, not the server session. Exit rather than 
 
 ## Discord limitations and account risk
 
-**QR login:** Discord documents [mobile QR login](https://support.discord.com/hc/en-us/articles/360039213771-QR-Code-Login-FAQ) for its desktop and browser clients. The [Social SDK console flow](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-consoles) is for approved game integrations. There is no documented mobile QR grant for the personal chat permissions used here, so no QR option is shown.
+**QR login:** The [discord.food remote-auth documentation](https://docs.discord.food/remote-authentication/desktop) describes a private protocol restricted to Discord web origins. Discodle does not claim a Discord origin or relay a session. The [Social SDK console flow](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-consoles) is for approved game integrations. Sign-in remains password plus optional TOTP.
 
 Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-scopes) do not provide arbitrary personal chat access. This prototype uses an unsupported personal session. Discord's [Developer Policy](https://support-dev.discord.com/hc/en-us/articles/8563934450327-Discord-Developer-Policy) prohibits asking for passwords or login tokens; the password flow conflicts with that rule. Discord also [prohibits self-bots](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots). Personal use is not an exemption. Account restriction, suspension or termination is possible. Neither Discord nor Amazon endorses this project.
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Plain text only, up to 2,000 UTF-16 units. No Gateway, push notifications, voice, thread/forum browser, uploads, full Markdown or official unread-state sync. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. There is no persistent Gateway session, push notification service, voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
 
 ## Build
 
@@ -62,5 +74,7 @@ go test ./...
 go vet ./...
 python tools/package.py
 ```
+
+The build produces ZIPs for the Kindle and sources, a local installer, and a repository under `dist/`. For hosting, publish `packages/` before `manifest.json` under the same URL prefix. The generator builds a single-package index; don't overwrite a shared repository with it.
 
 See [architecture and verification](docs/architecture.md), [Discord research](docs/discord.md) and [platform comparison and device checklist](docs/platform.md).

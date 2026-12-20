@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "id": "discodle",
+  "name": "Discodle",
+  "author": "Discodle contributors",
+  "description": "Unofficial monochrome messaging client for Kindle Paperwhite 4. Not affiliated with Discord.",
+  "version": [0, 3, 0],
+  "supported_platforms": ["kindlehf", "kindlepw2"],
+  "dependencies": []
+}

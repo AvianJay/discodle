@@ -1,0 +1,93 @@
+// Discodle is a touch-first X11 client. There is no server, localhost web
+// listener, command-line login, helper daemon or background sync task.
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/draw"
+	"os"
+	"path/filepath"
+	"time"
+
+	"discodle/internal/display"
+	"discodle/internal/ui"
+	xdraw "golang.org/x/image/draw"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "Discodle could not open the display or assets.")
+		os.Exit(1)
+	}
+}
+func run() error {
+	dir := os.Getenv("DISCODLE_HOME")
+	if dir == "" {
+		dir = "discodle-data"
+	}
+	a, err := ui.New("assets", filepath.Join(dir, "reading.v1"))
+	if err != nil {
+		return err
+	}
+	w, err := display.Open()
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	width, height := w.Size()
+	var scaled *image.Gray
+	if width != ui.Width || height != ui.Height {
+		scaled = image.NewGray(image.Rect(0, 0, width, height))
+	}
+	var alarm <-chan time.Time
+	var period time.Duration
+	hidden := false
+	for !a.Done() {
+		select {
+		case e, ok := <-w.Events():
+			if !ok || e.Kind == "close" {
+				return nil
+			}
+			switch e.Kind {
+			case "tap":
+				a.Tap(e.X*ui.Width/width, e.Y*ui.Height/height)
+			case "hide", "show":
+				hidden = e.Kind == "hide"
+				a.Hide(hidden)
+			case "expose":
+			default:
+				continue
+			}
+		case done := <-a.Ready:
+			done()
+		case <-alarm:
+			alarm = nil
+			period = 0
+			a.Tick()
+		}
+		if a.Done() {
+			return nil
+		}
+		// No animation, idle redraw loop, or timer when not on the live page.
+		if d := a.Interval(); d != period {
+			period = d
+			alarm = nil
+			if d > 0 {
+				alarm = time.After(d)
+			}
+		}
+		if hidden {
+			continue
+		}
+		page := a.Render()
+		if scaled != nil {
+			xdraw.NearestNeighbor.Scale(scaled, scaled.Rect, page, page.Rect, draw.Src, nil)
+			page = scaled
+		}
+		if err = w.Draw(page, a.Clean()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
