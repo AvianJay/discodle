@@ -1,9 +1,9 @@
-# Discodle 0.3 · implementation notes
+# Discodle 0.3.1 · implementation notes
 
 ## Runtime
 
 ```text
-KUALA menu or Library scriptlet
+Library scriptlet or optional KUALA menu
   → kpm launch discodle → launch.sh → ARMv7 Go executable
     ├─ X11 events → UI state → 1072 × 1448 grayscale page → changed X rectangles
     ├─ one request at a time → HTTPS discord.com/api/v10
@@ -39,3 +39,4 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 - Linux X11 integration tests passed at 1072 × 1448 with 8-, 16- and 24-bit Xvfb displays, including pixel readback, touch-equivalent pointer events and window close. On Linux: `DISCODLE_X11_TEST=1 xvfb-run -a -s '-screen 0 1072x1448x16' go test -count=1 ./internal/display`.
 - Cross-built with `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0`. Under QEMU user 10.0.13 (`-cpu cortex-a9`), the ARM client and UI test suites passed, including 15 repeated render runs. QEMU 6.2 had intermittent faults at varying instructions in repeated ARM UI tests; those were not reproduced on 10.0.13. This does not establish hardware stability.
 - Extracted the actual `.kpkg` and ran its stripped static executable under QEMU and Xvfb. Verified the X title, sign-in screen, keyboard opening and exit. Installer and launcher hooks were separately tested against temporary paths, not installed on a Kindle. A physical PW4 and live authenticated requests remain untested. See [device checklist](platform.md).
+- For 0.3.1, also verified the [KPM lifecycle and Library metadata](launcher.md) using the ARM KindleHF KPM executable and two upstream extractor revisions. The [QR comparison](qr-login.md) is a design review, not a new login implementation.

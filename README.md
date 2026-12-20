@@ -1,12 +1,14 @@
-# Discodle 0.3 · Paperwhite 4
+# Discodle 0.3.1 · Paperwhite 4
 
-Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and launchers. Start it from **KUALA** or your Library. No KOReader, bot, browser or companion server.
+Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
 **Prototype status:** The packaged ARM binary opened and accepted touch-equivalent input under QEMU with a 1072 × 1448 virtual display. Automated tests use local data. Live Discord login, votes, app interactions, on-device installation, battery use and physical panel refresh have not been verified.
 
 ## Install
 
-Start with [KPM](https://github.com/KindleModding/KPM) supporting v2 packages, stock X11 and either [KUALA](https://github.com/kasparcode/kuala) or Library scriptlets already working. KUALA itself requires armhf firmware. Enable Wi-Fi for KPM index updates and check the reader's clock.
+Start with [KPM](https://github.com/KindleModding/KPM) supporting v2 packages, stock X11 and working [Library scriptlet integration](https://kindlemodding.org/kindle-dev/scriptlets.html). Enable Wi-Fi for KPM index updates and check the reader's clock.
+
+**Already added the AvianJay repository?** Exit Discodle, enter `;kpm install discodle` in Kindle search or use the terminal command below. Explicit installation also restores a deleted launcher. Wait for indexing, then open **Library → All** or **Documents** and search for **Discodle**. The tile has a panda cover, but the Kindle classifies it as a document, not a book. [Launcher troubleshooting and verification](docs/launcher.md).
 
 **From a Kindle terminal** (kTerm/SSH), add the AvianJay repository once, then install:
 
@@ -15,13 +17,13 @@ Start with [KPM](https://github.com/KindleModding/KPM) supporting v2 packages, s
 /var/local/kmc/bin/kpm install discodle
 ```
 
-Open **KUALA → Discodle**, use the Library entry or run `/var/local/kmc/bin/kpm launch discodle`. The custom repository is independent of KPM's default index.
+Tap the **Discodle** Library entry or run `/var/local/kmc/bin/kpm launch discodle`. The custom repository is independent of KPM's default index.
 
 **USB alternative:**
 
 1. Extract the release ZIP. Copy `discodle.kpkg` to the **root of Kindle USB storage**, next to `documents`. Copy `documents/Install-Discodle.sh` into the existing `documents` folder. For a source build, use the matching files from `dist/`, **not** the installer template under `package/`.
 2. Eject safely. Tap **Install Discodle** in the Library. The script checks the package digest and runs KPM without a second confirmation. The checksum detects mismatched files; it is not a publisher signature.
-3. Reopen **KUALA → Discodle**, or tap **Discodle** in the Library. Once installed, the installer and root `.kpkg` can be removed. Keep the separate `documents/Discodle.sh` launcher.
+3. Tap **Discodle** in the Library. Once installed, the installer and root `.kpkg` can be removed. Keep the separate `documents/Discodle.sh` launcher.
 
 Alternatively, from a terminal on the Kindle:
 
@@ -30,7 +32,7 @@ Alternatively, from a terminal on the Kindle:
 /var/local/kmc/bin/kpm launch discodle
 ```
 
-Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar may alter file URIs. The hook leaves pre-existing launchers alone. If an entry is missing, check for conflicts in `extensions/discodle/` and `documents/Discodle.sh`. Don't open two copies against one vault.
+Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar may alter file URIs. The hook replaces known Discodle scriptlets but rejects unrelated or edited files. Don't open two copies against one vault.
 
 ## Read and write
 
@@ -57,7 +59,7 @@ The **power icon** closes the process, not the server session. Exit rather than 
 
 ## Discord limitations and account risk
 
-**QR login:** The [discord.food remote-auth documentation](https://docs.discord.food/remote-authentication/desktop) describes a private protocol restricted to Discord web origins. Discodle does not claim a Discord origin or relay a session. The [Social SDK console flow](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-consoles) is for approved game integrations. Sign-in remains password plus optional TOTP.
+**QR login:** See the [client comparison and Kindle design decision](docs/qr-login.md). The private protocol is restricted to Discord web origins. Discodle does not claim a Discord origin or relay a session. Sign-in remains password plus optional TOTP.
 
 Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-scopes) do not provide arbitrary personal chat access. This prototype uses an unsupported personal session. Discord's [Developer Policy](https://support-dev.discord.com/hc/en-us/articles/8563934450327-Discord-Developer-Policy) prohibits asking for passwords or login tokens; the password flow conflicts with that rule. Discord also [prohibits self-bots](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots). Personal use is not an exemption. Account restriction, suspension or termination is possible. Neither Discord nor Amazon endorses this project.
 

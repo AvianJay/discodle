@@ -22,8 +22,12 @@ if ! actual=$(sha256sum < "$pkg") || [ "${actual%% *}" != "$expected" ]; then
 fi
 # The Library has no interactive terminal for KPM's confirmation prompt.
 echo "Installing with KPM. Please wait..."
-if /var/local/kmc/bin/kpm -y install file:///mnt/us/discodle.kpkg; then
-    echo "Installed. Open Discodle from the Library or KUALA."
+if /var/local/kmc/bin/kpm -y install file:///mnt/us/discodle.kpkg &&
+   [ -s /mnt/us/documents/Discodle.sh ] &&
+   installed=$(sha256sum < /mnt/us/documents/Discodle.sh) &&
+   expected_launcher=$(sha256sum < /mnt/us/kmc/kpm/packages/discodle/scriptlets/Discodle.sh) &&
+   [ "$installed" = "$expected_launcher" ]; then
+    echo "Installed. Open Discodle in Library > All or Documents."
 else
     echo "Discodle installation failed. Check the KPM output above."
     exit 1

@@ -16,14 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 PROGRAM = "./cmd/discodle"
 ENV = dict(os.environ, GOOS="linux", GOARCH="arm", GOARM="7", CGO_ENABLED="0")
-HOOKS = ("manifest.json", "install.sh", "launch.sh", "uninstall.sh", "Discodle.sh", "menu.json")
+HOOKS = ("manifest.json", "install.sh", "launch.sh", "uninstall.sh",
+         "launcher-files.sh", "scriptlets/Discodle.sh", "menu.json")
 ASSETS = (
     "Inter-Strong.ttf", "Inter-Text.ttf", "Inter-OFL.txt",
     "TC-Medium.ttf", "OFL.txt", "Emoji.ttf", "emoji-OFL.txt",
-    "mandarin.bin", "mandarin-LICENSE.txt",
+    "mandarin.bin", "mandarin-LICENSE.txt", "Discodle.jpg",
 )
 INSTALLER = "Install-Discodle.sh"
-DOCS = ("README.md", "docs/architecture.md", "docs/platform.md", "docs/discord.md","docs/ime.md","docs/renderer.md")
+DOCS = ("README.md", "docs/architecture.md", "docs/platform.md", "docs/discord.md",
+        "docs/ime.md", "docs/renderer.md", "docs/launcher.md", "docs/qr-login.md")
 GO_DIRS = ("cmd/discodle", "internal/client", "internal/display", "internal/ui", "internal/vault","internal/ime")
 
 
@@ -57,7 +59,7 @@ def source(folder, name):
     if path.is_symlink() or not path.is_file() or path.parent.resolve() != path.parent:
         raise RuntimeError(f"Expected a regular file: {folder}/{name}")
     data = path.read_bytes()
-    return data if name.endswith((".ttf",".bin")) else data.replace(b"\r\n", b"\n")
+    return data if name.endswith((".ttf",".bin",".jpg")) else data.replace(b"\r\n", b"\n")
 
 
 def put(archive, name, data):
@@ -79,7 +81,7 @@ def source_files():
     yield from DOCS
     yield from (".gitattributes", ".gitignore", "go.mod", "go.sum")
     yield from ("assets/" + name for name in ASSETS)
-    yield from ("tools/package.py", "tools/build_ime.py")
+    yield from ("tools/package.py", "tools/build_ime.py", "tools/test_kpm.py")
     yield from ("package/" + name for name in (*HOOKS, INSTALLER))
     # Only direct Go sources and tests, never local state or generated outputs.
     for folder in GO_DIRS:

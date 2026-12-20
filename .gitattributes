@@ -1,4 +1,5 @@
 *.sh text eol=lf
 *.ttf binary
 *.bin binary
+*.jpg binary
 *.kpkg binary

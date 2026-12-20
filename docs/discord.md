@@ -4,6 +4,8 @@ Discodle is an experimental personal-account client, **not a supported Discord i
 
 ## Why not just “Sign in with Discord”?
 
+See the [QR client comparison](qr-login.md) for the Go bridge, desktop implementations, cancellation requirements and Kindle-specific constraints.
+
 | Option researched | What it actually grants |
 | --- | --- |
 | [Mobile QR sign-in](https://support.discord.com/hc/en-us/articles/360039213771-QR-Code-Login-FAQ) | Discord documents scanning its own desktop or browser sign-in screen. [Console account linking](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-consoles) is a separate, restricted Social SDK flow, not general chat authorization. Discodle does not generate login QR codes or forward a mobile session. |
