@@ -89,15 +89,17 @@ func TestSignIn(t *testing.T) {
 	for _, mode := range []string{"direct", "totp"} {
 		t.Run(mode, func(t *testing.T) {
 			const ok = `{"token":"synthetic-session"}`
-			steps := []exchange{signIn(200, ok)}
+			steps := []exchange{mfaBootstrap(), signIn(200, ok)}
 			if mode == "totp" {
 				steps = []exchange{
+					mfaBootstrap(),
 					signIn(200, `{"mfa":true,"totp":true,"ticket":"t","login_instance_id":"i"}`),
 					{method: "POST", url: base + "/auth/mfa/totp", public: true, status: 200, response: ok,
-						payload: `{"code":"fixture","ticket":"t","login_instance_id":"i"}`},
+						payload: `{"code":"001122","ticket":"t","login_instance_id":"i"}`},
 				}
 			}
 			c := scripted(t, "", append(steps,
+				mfaSessionCheck(),
 				exchange{method: "GET", url: guildList, status: 200, response: `[{"id":"1234567890123456789","name":"臺灣","icon":"1234567890abcdef1234567890abcdef"}]`},
 				exchange{method: "POST", url: base + "/auth/logout", status: 204, payload: `{"provider":null,"voip_provider":null}`},
 			)...)
@@ -109,9 +111,12 @@ func TestSignIn(t *testing.T) {
 				if !result.MFA || !result.TOTP || c.token != "" {
 					t.Fatal("expected pending second factor only")
 				}
-				result, err = c.Verify(result, "fixture")
+				result, err = c.VerifyMFA(result, TOTP, "001122")
 			}
-			if err != nil || result.Token != session {
+			if err != nil || result.Token != session || c.token != "" {
+				t.Fatal("provisional sign-in failed")
+			}
+			if _, err = c.CheckSession(); err != nil || c.token != session {
 				t.Fatal("session not established")
 			}
 			items, err := c.Guilds()
@@ -137,11 +142,11 @@ func TestStopAtChallenge(t *testing.T) {
 		signIn(200, `{"mfa":true,"totp":true}`),
 		signIn(200, `{"token":"unexpected","required_actions":["verify"]}`),
 	} {
-		c := scripted(t, "", step)
-		if r, err := c.Login("fixture", "unused"); err != ErrChallenge || r.Token != "" || c.token != "" {
+		c := scripted(t, "", mfaBootstrap(), step)
+		if r, err := c.Login("fixture", "unused"); !errors.Is(err, ErrChallenge) || r.Token != "" || c.token != "" {
 			t.Error("challenge did not stop authentication")
 		}
-		if _, err := c.Verify(Login{}, "fixture"); err != ErrChallenge {
+		if _, err := c.VerifyMFA(Login{}, TOTP, "fixture"); err != ErrChallenge {
 			t.Error("accepted incomplete verification")
 		}
 	}

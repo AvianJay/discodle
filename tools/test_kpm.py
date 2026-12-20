@@ -18,7 +18,10 @@ import tempfile
 DIST = Path(__file__).resolve().parents[1] / "dist"
 KPM = "/var/local/kmc/bin/kpm"
 KPM_SHA256 = "3d7a3bf779663113b0a9933ddf7e978612b8246cb87e5cf9adb68f3da82a6bae"
-OLD_SHA256 = "dee86edd6c4fdb11afd5e5b02a61afa7a684bdc7c9bf226b14680810d15e403b"
+OLD_SHA256 = {
+    "0.3.0": "dee86edd6c4fdb11afd5e5b02a61afa7a684bdc7c9bf226b14680810d15e403b",
+    "0.3.1": "1be60f0b17a5f5827c6d572c03384036441384f5d82391d0810b0b81bcab734f",
+}
 
 
 def check(ok, reason):
@@ -72,17 +75,22 @@ def exercise(root, args):
         with tarfile.open(artifact) as tar:
             info = json.load(tar.extractfile("manifest.json"))
         item = manifest["packages"]["discodle"]["artifacts"][0]
-        if info["version"] == [0, 3, 0]:
+        if artifact == args.previous:
+            check(info["version"] < item["version"], "Expected upgrade to a newer version")
             item.update(version=info["version"], url="previous/old.kpkg")
+        else:
+            check(item["version"] == info["version"], "Wrong release in repository")
         target = (repo / item["url"]).resolve()
         check(repo in target.parents, "Invalid repository path")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(artifact, target)
         (repo / "manifest.json").write_text(json.dumps(manifest))
+        return ".".join(map(str, info["version"]))
 
     with tarfile.open(DIST / "discodle.kpkg") as release:
         expected = release.extractfile("scriptlets/Discodle.sh").read()
         cover = release.extractfile("assets/Discodle.jpg").read()
+        binary_hash = hashlib.sha256(release.extractfile("discodle").read()).digest()
     check(expected.count(b"\n") >= 6 and b"\r" not in expected, "Legacy header incompatible")
     check(b"# Name: Discodle" in expected.splitlines()[:6], "Wrong display name")
     check(b"exec /var/local/kmc/bin/kpm launch discodle\n" in expected, "Not a direct KPM launch")
@@ -94,21 +102,25 @@ def exercise(root, args):
         check(entry.read_bytes() == expected, "Library scriptlet missing or stale")
         check((pkg / "assets/Discodle.jpg").read_bytes() == cover, "Wrong cover")
         check((pkg / "discodle").stat().st_mode & 0o111, "Program not executable")
+        check(hashlib.sha256((pkg / "discodle").read_bytes()).digest() == binary_hash, "Wrong executable")
         check((root / "tmp/scans").is_file(), "No Library rescan requested")
         check(marker.read_text() == "synthetic", "Private data directory changed")
 
-    publish(args.previous)
+    previous = publish(args.previous)
     kpm("add-repo", "file:///repo/manifest.json")
     # Only the private disposable test database is changed.
     kpm("remove-repo", "kindlemodding")
     kpm("install", "discodle")
     old = entry.read_bytes()
-    check(old != expected and old.count(b"\n") == 5, "Previous release not installed")
-    publish(DIST / "discodle.kpkg")
+    with tarfile.open(args.previous) as prior:
+        launcher = "Discodle.sh" if previous == "0.3.0" else "scriptlets/Discodle.sh"
+        check(old == prior.extractfile(launcher).read(), "Previous launcher not installed")
+        check((pkg / "discodle").read_bytes() == prior.extractfile("discodle").read(), "Wrong previous program")
+    current = publish(DIST / "discodle.kpkg")
     kpm("upgrade")
     installed()
     check(not (pkg / "Discodle.sh").exists(), "Stale package tree; check guest libc statx support")
-    print("PASS  0.3.0 -> repository upgrade, scriptlet and cover")
+    print(f"PASS  {previous} -> {current} repository upgrade, executable, scriptlet and cover")
 
     entry.unlink()
     kpm("install", "discodle")
@@ -126,7 +138,7 @@ def exercise(root, args):
     installed()
     kpm("uninstall", "discodle")
     check(not entry.exists(), "Fallback comparison failed")
-    print("PASS  legacy launcher recovery and removal without cmp")
+    print("PASS  prior launcher recovery and removal without cmp")
 
     shutil.copyfile(DIST / "discodle.kpkg", usb / "discodle.kpkg")
     shutil.copyfile(DIST / "Install-Discodle.sh", docs / "Install-Discodle.sh")
@@ -153,7 +165,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     check(os.uname().machine == "x86_64" and os.geteuid() != 0 and not Path("/mnt/us").exists(),
           "Use an unprivileged Linux x86-64 test host without /mnt/us")
-    for path, digest in ((args.kpm, KPM_SHA256), (args.previous, OLD_SHA256)):
-        check(hashlib.sha256(path.read_bytes()).hexdigest() == digest, "Wrong test input: " + path.name)
+    check(hashlib.sha256(args.kpm.read_bytes()).hexdigest() == KPM_SHA256, "Wrong KPM test input")
+    check(hashlib.sha256(args.previous.read_bytes()).hexdigest() in OLD_SHA256.values(), "Wrong previous package")
     with tempfile.TemporaryDirectory(prefix="discodle-kpm-") as scratch:
         exercise(Path(scratch), args)

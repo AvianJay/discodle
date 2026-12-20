@@ -1,4 +1,4 @@
-# Discodle 0.3.1 · Paperwhite 4
+# Discodle 0.3.2 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
@@ -34,9 +34,16 @@ Alternatively, from a terminal on the Kindle:
 
 Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar may alter file URIs. The hook replaces known Discodle scriptlets but rejects unrelated or edited files. Don't open two copies against one vault.
 
+## Sign in on the Kindle
+
+1. Enter your email or phone and password. Tap a field for the keyboard; **Shift** toggles capitals and **123** opens symbols.
+2. Choose a method offered by Discord: **Authenticator** (six digits, including leading zeroes), **Backup code** (eight letters/digits without the hyphen) or **SMS** (tap **Send SMS code** first). Tap **Verify** once. Changing the method clears the entry.
+3. After Discord accepts the sign-in, Discodle checks the account. If the connection drops at **Confirm your session**, **Retry check** does not submit another code. Choose **Save encrypted session** or **This session only**.
+
+**Current code rejected?** Check the Discord entry and automatic time on the phone that generates it. `MFA · 60008` indicates a code rejection; `MFA · 60006` or `60009` means restart sign-in. A verification prompt is a different issue. Report only the short diagnostic label, never login details, codes, screenshots or logs. See [sign-in troubleshooting and the physical test checklist](docs/authentication.md).
+
 ## Read and write
 
-- Sign in **on the Kindle** using email/phone and password. Tap a field to open the keyboard. `Shift` toggles capitals and `123` opens symbols. An authenticator-app code is supported when offered.
 - The **speech bubbles** at the top of the rail open DMs. Tap a server icon for channels, the **grid** for all servers, or the **gear** for settings. Tap a channel category to fold or expand it. Search filters the current list by name or category. Tap the checkmark to keep a filter, then × to clear it.
 - **Older** and **Newer** move by one screen. Each page fits the available space, groups consecutive messages from the same sender and reads from top to bottom. Tap the circular arrows to sync and return to the most recent posts. DM previews use cached conversations instead of fetching every inbox.
 - Tap the **reply arrow** beside a name or tap an individual post for full text, reply and reaction options. Tap an existing Unicode reaction chip to toggle it; black chips are yours. Tap **Image** for a grayscale preview.
@@ -47,7 +54,9 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 
 ## Offline reading and power
 
-Default storage is RAM only. Under **Settings → Save offline**, choose a separate strong local passphrase of at least 10 characters. The encrypted file `/mnt/us/discodle/reading.v1` holds the session credential, names, cached messages, attachment metadata and preferences, **not** the Discord password, TOTP code or passphrase. There is no passphrase recovery. This release retains the 0.1 vault format.
+Storage is opt-in at sign-in or under **Settings → Save offline**. Choose a separate strong local passphrase of at least 10 characters. The encrypted file `/mnt/us/discodle/reading.v1` holds the session credential, account ID, names, cached messages, attachment metadata and preferences, **not** the Discord password, verification codes or passphrase. There is no passphrase recovery. This release retains the 0.1 vault format.
+
+An expired session prompts for sign-in without deleting the encrypted copy. Verified same-account renewal retains messages. A different or unidentified account requires confirmation before replacing the old copy. On older vaults tap **Sync** from the server list while the old session is valid to associate it with your account.
 
 Unlock starts locally. Read previously fetched pages in up to eight conversations, up to 80 recent messages each. Tap **Sync** to reconnect. Uncached entries, older history outside the window, previews and writing require the network. Cached content may be stale. **Clear cached messages** keeps the session.
 
@@ -59,7 +68,7 @@ The **power icon** closes the process, not the server session. Exit rather than 
 
 ## Discord limitations and account risk
 
-**QR login:** See the [client comparison and Kindle design decision](docs/qr-login.md). The private protocol is restricted to Discord web origins. Discodle does not claim a Discord origin or relay a session. Sign-in remains password plus optional TOTP.
+**QR login:** See the [client comparison and Kindle design decision](docs/qr-login.md). The private protocol is restricted to Discord web origins. Discodle does not claim a Discord origin or relay a session.
 
 Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-scopes) do not provide arbitrary personal chat access. This prototype uses an unsupported personal session. Discord's [Developer Policy](https://support-dev.discord.com/hc/en-us/articles/8563934450327-Discord-Developer-Policy) prohibits asking for passwords or login tokens; the password flow conflicts with that rule. Discord also [prohibits self-bots](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots). Personal use is not an exemption. Account restriction, suspension or termination is possible. Neither Discord nor Amazon endorses this project.
 

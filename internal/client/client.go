@@ -34,24 +34,35 @@ var (
 )
 
 type Client struct {
-	http      *http.Client
-	token     string
-	waitUntil time.Time
+	http         *http.Client
+	token        string
+	waitUntil    time.Time
+	login        *loginAttempt
+	authCooldown map[string]time.Time
 }
 
 func New(token string) *Client {
-	return &Client{token: token, http: &http.Client{Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-			IdleConnTimeout: 20 * time.Second, MaxIdleConns: 2, MaxResponseHeaderBytes: 64 << 10}}}
+	return NewWithTransport(token, &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+		IdleConnTimeout: 20 * time.Second, MaxIdleConns: 2, MaxResponseHeaderBytes: 64 << 10})
 }
-func (c *Client) Close() { c.http.CloseIdleConnections(); c.token = "" }
+
+// NewWithTransport keeps the real API host and request policy in offline tests.
+func NewWithTransport(token string, rt http.RoundTripper) *Client {
+	return &Client{token: token, authCooldown: make(map[string]time.Time), http: &http.Client{
+		Timeout: 15 * time.Second, Transport: rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+func (c *Client) Close() { c.CancelLogin(); c.http.CloseIdleConnections(); c.token = "" }
 
 // Never forward server, transport or parsing errors verbatim: those can contain
 // credentials, server content, or signed attachment URLs.
 func (c *Client) request(method, path string, body, result any, auth bool) error {
 	if time.Now().Before(c.waitUntil) {
 		return c.throttled()
+	}
+	if until := c.authCooldown[path]; time.Now().Before(until) {
+		return rateError(until)
 	}
 	var data []byte
 	if body != nil {
@@ -66,17 +77,29 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 	if err != nil {
 		return ErrInvalid
 	}
+	transport := c.http
 	if auth {
-		if c.token == "" {
+		session := c.token
+		if c.login != nil && path == "/users/@me" && method == "GET" {
+			session = c.login.candidate
+		}
+		if session == "" {
 			return ErrExpired
 		}
-		req.Header.Set("Authorization", c.token)
+		req.Header.Set("Authorization", session)
+	} else if c.login != nil {
+		// The cookie jar belongs only to this unauthenticated transaction.
+		// It is never attached to c.http, which also services anonymous CDN reads.
+		transport = c.login.http
+		if c.login.fingerprint != "" {
+			req.Header.Set("X-Fingerprint", c.login.fingerprint)
+		}
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "Discodle/0.3 (Kindle; unofficial personal client)")
-	resp, err := c.http.Do(req)
+	req.Header.Set("User-Agent", "Discodle/0.3.2 (Kindle; unofficial personal client)")
+	resp, err := transport.Do(req)
 	if err != nil {
 		return ErrOffline
 	}
@@ -91,7 +114,14 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 		return ErrLarge
 	}
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		c.cooldown(resp.Header.Get("X-RateLimit-Reset-After"))
+		delay := resp.Header.Get("X-RateLimit-Reset-After")
+		if (!auth || path == "/users/@me") && resp.StatusCode != 429 {
+			// A spent login bucket must not consume the user's short TOTP
+			// window by blocking a different route, e.g. verification.
+			c.authCooldown[path] = resetAt(delay)
+		} else {
+			c.cooldown(delay)
+		}
 	}
 	if resp.StatusCode/100 != 2 {
 		var problem struct {
@@ -110,10 +140,12 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 				c.waitUntil = time.Now().Add(time.Minute)
 			}
 			return c.throttled()
+		case !auth:
+			return authProblem(path, resp.StatusCode, b)
+		case problem.Code == 60003:
+			return ErrStepUp
 		case problem.Captcha != nil || problem.Code == 40002 || problem.Code == 70007:
 			return ErrChallenge
-		case !auth:
-			return errors.New("Sign-in failed. Check login or verification.")
 		case resp.StatusCode == 401:
 			return ErrExpired
 		case resp.StatusCode == 403 || resp.StatusCode == 404:
@@ -122,63 +154,36 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 			return fmt.Errorf("Discord refused request (HTTP %d).", resp.StatusCode)
 		}
 	}
+	if (!auth || path == "/users/@me") && len(b) > 0 {
+		if problem := checkChallenge(path, b); problem != nil {
+			return problem
+		}
+	}
 	if result != nil && json.Unmarshal(b, result) != nil {
 		return ErrInvalid
 	}
 	return nil
 }
-func (c *Client) cooldown(value string) {
+func resetAt(value string) time.Time {
 	seconds, err := strconv.ParseFloat(value, 64)
 	if err != nil || seconds <= 0 || math.IsNaN(seconds) {
-		return
+		return time.Time{}
 	}
-	until := time.Now().Add(time.Duration(math.Ceil(min(seconds, 86400*365))) * time.Second)
+	return time.Now().Add(time.Duration(math.Ceil(min(seconds, 86400*365))) * time.Second)
+}
+func (c *Client) cooldown(value string) {
+	until := resetAt(value)
 	if until.After(c.waitUntil) {
 		c.waitUntil = until
 	}
 }
 func (c *Client) throttled() error {
-	return fmt.Errorf("Rate limit. Wait %.0f s.", math.Ceil(time.Until(c.waitUntil).Seconds()))
+	return rateError(c.waitUntil)
+}
+func rateError(until time.Time) error {
+	return fmt.Errorf("Rate limit. Wait %.0f s.", math.Ceil(time.Until(until).Seconds()))
 }
 
-type Login struct {
-	Token     string
-	MFA, TOTP bool
-	Ticket    string
-	Instance  string   `json:"login_instance_id"`
-	Actions   []string `json:"required_actions"`
-}
-
-func (c *Client) Login(login, password string) (Login, error) {
-	return c.authenticate("/auth/login", map[string]any{"login": login, "password": password, "undelete": false})
-}
-func (c *Client) Verify(prev Login, code string) (Login, error) {
-	if prev.Ticket == "" || !prev.TOTP {
-		return Login{}, ErrChallenge
-	}
-	body := map[string]string{"ticket": prev.Ticket, "code": code}
-	if prev.Instance != "" {
-		body["login_instance_id"] = prev.Instance
-	}
-	return c.authenticate("/auth/mfa/totp", body)
-}
-func (c *Client) authenticate(path string, body any) (Login, error) {
-	var r Login
-	if err := c.request("POST", path, body, &r, false); err != nil {
-		return Login{}, err
-	}
-	if len(r.Actions) > 0 {
-		return Login{}, ErrChallenge
-	}
-	if r.MFA && r.TOTP && r.Ticket != "" {
-		return r, nil
-	}
-	if r.MFA || r.Token == "" {
-		return Login{}, ErrChallenge
-	}
-	c.token = r.Token
-	return r, nil
-}
 func (c *Client) Logout() error {
 	return c.request("POST", "/auth/logout", map[string]any{"provider": nil, "voip_provider": nil}, nil, true)
 }

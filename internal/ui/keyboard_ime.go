@@ -51,7 +51,7 @@ func (a *App) value(field string) *string {
 		return &a.login
 	case "password":
 		return &a.secret
-	case "code":
+	case "code", "backup":
 		return &a.code
 	case "pass":
 		return &a.pass
@@ -98,6 +98,10 @@ func (a *App) key(s string) {
 		return
 	}
 	switch s {
+	case "Clear":
+		if a.field == "code" || a.field == "backup" {
+			a.code = ""
+		}
 	case "DEL":
 		if a.keyboard == "注音" && a.ime.Backspace() {
 			a.invalidateCandidates()
@@ -112,7 +116,7 @@ func (a *App) key(s string) {
 	case "Shift":
 		a.upper = !a.upper
 	case "ABC", "123", "注音", "符", "emoji":
-		if a.field == "code" || (!a.multilingual() && s != "ABC" && s != "123") {
+		if a.field == "code" || a.field == "backup" || (!a.multilingual() && s != "ABC" && s != "123") {
 			return
 		}
 		if a.commitIME() {
@@ -158,6 +162,12 @@ func (a *App) add(s string) bool {
 		limit = 6
 		if len(s) != 1 || s[0] < '0' || s[0] > '9' {
 			return false
+		}
+	case "backup":
+		limit = 8
+		if len(s) != 1 ||
+			!(s[0] >= '0' && s[0] <= '9' || s[0] >= 'A' && s[0] <= 'Z' || s[0] >= 'a' && s[0] <= 'z') {
+			return false // Excludes spaces and optional grouping hyphens.
 		}
 	}
 	if len(utf16.Encode([]rune(*v+s))) > limit {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,6 +18,9 @@ import (
 )
 
 func main() {
+	// Low-level HTTP diagnostics can contain remote input (e.g. cookies).
+	// Only the fixed startup message and sanitized in-app errors are intended.
+	log.SetOutput(io.Discard)
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "Discodle could not open the display or assets.")
 		os.Exit(1)

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"image"
 	"reflect"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -27,6 +26,7 @@ type history struct {
 }
 type library struct {
 	Session   string
+	AccountID string `json:",omitempty"`
 	Servers   []client.Item
 	Rooms     map[string][]client.Item
 	Books     map[string]*history
@@ -114,6 +114,12 @@ type App struct {
 	vault                              *vault.Vault
 	path                               string
 	pending                            client.Login
+	method                             client.Method
+	smsSent, reauth                    bool
+	challenge                          *client.AuthError
+	diag                               string
+	verifiedSession, verifiedID        string
+	newClient                          func(string) *client.Client
 	login, secret, code, pass, confirm string
 	keyState
 	interactionState
@@ -140,7 +146,7 @@ func New(assetDir, path string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{paper: p, api: client.New(""), db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
+	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
 	if err := a.initKeyboard(assetDir); err != nil {
 		return nil, err
 	}
@@ -155,6 +161,11 @@ func (a *App) Hide(hide bool) {
 	a.hidden = hide
 	if hide {
 		a.pics.cancel()
+		a.secret, a.code, a.pass, a.confirm = "", "", "", ""
+		if a.field == "login" {
+			a.edit("")
+		}
+		a.full = true
 	}
 }
 func (a *App) Interval() time.Duration {
@@ -218,54 +229,12 @@ func (a *App) fail(e error) {
 		a.offline = true
 	}
 	if errors.Is(e, client.ErrExpired) {
-		a.api.Close()
-		a.offline = true
-		a.notice = "Session expired. Remove session in Settings."
+		a.expiredSession()
+		return
 	}
 	if errors.Is(e, client.ErrDenied) {
 		a.offline = true
 	}
-}
-func (a *App) signIn() {
-	email, password, code, prev := strings.TrimSpace(a.login), a.secret, strings.TrimSpace(a.code), a.pending
-	if prev.Ticket == "" && (email == "" || password == "") {
-		a.notice = "Enter your email and password."
-		return
-	}
-	if prev.Ticket != "" && len(code) != 6 {
-		a.notice = "Enter your six-digit code."
-		return
-	}
-	a.secret = ""
-	a.code = ""
-	a.edit("")
-	a.work("Signing in…", func() func() {
-		var r client.Login
-		var e error
-		if prev.Ticket != "" {
-			r, e = a.api.Verify(prev, code)
-		} else {
-			r, e = a.api.Login(email, password)
-		}
-		return func() {
-			if e != nil {
-				a.fail(e)
-				return
-			}
-			if r.MFA {
-				a.pending = r
-				a.move("code")
-				a.edit("code")
-				return
-			}
-			a.login = ""
-			a.pending = client.Login{}
-			a.db.Session = r.Token
-			a.offline = false
-			a.move("guilds")
-			a.servers()
-		}
-	})
 }
 func (a *App) storage(create bool) {
 	pass := a.pass
@@ -304,10 +273,14 @@ func (a *App) storage(create bool) {
 					return
 				}
 				a.db = data
-				a.api = client.New(data.Session)
+				a.api = a.newClient(data.Session)
 				a.offline = true
 				a.move("guilds")
 				a.notice = "Local copy. Tap Sync to refresh."
+			} else if a.returnTo == "remember" {
+				a.vault = v
+				a.startReading()
+				return
 			} else {
 				a.move("settings")
 				a.notice = "Encrypted offline storage enabled."
@@ -322,20 +295,22 @@ func (a *App) forget() {
 		return
 	}
 	a.api.Close()
+	a.resetViews()
+	a.api = a.newClient("")
+	a.clearAuth()
+	a.reauth = false
+	a.db = empty()
+	a.vault = nil
+	a.move("login")
+	a.full = true
+}
+func (a *App) resetViews() {
 	a.pics.cancel()
 	a.pics = identityStore{}
 	a.filter = ""
 	a.searching = false
 	a.folded = nil
 	a.selectedServerPage = 0
-	a.api = client.New("")
-	a.db = empty()
-	a.vault = nil
-	a.login = ""
-	a.pass = ""
-	a.secret = ""
-	a.code, a.confirm = "", ""
-	a.pending = client.Login{}
 	a.selected = client.Message{}
 	a.interactionState = interactionState{}
 	a.modalValue, a.mediaTitle = "", ""
@@ -348,10 +323,10 @@ func (a *App) forget() {
 	a.room = client.Item{}
 	a.index = 0
 	a.page = 0
+	a.detailPage = 0
+	a.imageFrom = ""
 	a.offline = false
 	a.returnTo = ""
-	a.move("login")
-	a.full = true
 }
 func (a *App) logout() {
 	a.work("Signing out…", func() func() {
@@ -366,7 +341,18 @@ func (a *App) logout() {
 	})
 }
 func (a *App) servers() {
+	// Pre-0.3.2 vaults have no account ID. Bind them on an explicit Sync
+	// while the stored session is still valid, never during offline unlock.
+	bindAccount := a.vault != nil && a.db.AccountID == ""
 	a.work("Loading servers…", func() func() {
+		var id string
+		if bindAccount {
+			var err error
+			id, err = a.api.CheckSession()
+			if err != nil {
+				return func() { a.fail(err) }
+			}
+		}
 		rows, err := a.api.Guilds()
 		return func() {
 			if err != nil {
@@ -374,6 +360,9 @@ func (a *App) servers() {
 				return
 			}
 			a.offline = false
+			if bindAccount {
+				a.db.AccountID = id
+			}
 			a.db.Servers = rows
 			a.index = 0
 			a.save()

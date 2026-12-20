@@ -372,8 +372,12 @@ func TestPages(t *testing.T) {
 	extra.Reactions = []client.Reaction{{Emoji: client.Emoji{Name: "👀"}, Count: 2}}
 	h.Messages = append([]client.Message{extra}, h.Messages...)
 	a.selected = h.Messages[2]
-	for _, screen := range []string{"login", "code", "unlock", "save", "guilds", "channels", "messages", "detail", "settings", "remove", "compose", "dms"} {
+	for _, screen := range []string{"login", "code", "challenge", "remember", "sessionCheck", "unlock", "save", "guilds", "channels", "messages", "detail", "settings", "remove", "compose", "dms"} {
 		a.move(screen)
+		if screen == "code" {
+			a.pending = client.Login{TOTP: true, Backup: true, SMS: true}
+			a.selectMethod(client.TOTP)
+		}
 		if screen == "dms" {
 			a.server = dmHome
 			a.move("channels")

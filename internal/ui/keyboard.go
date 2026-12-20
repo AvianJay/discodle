@@ -58,6 +58,11 @@ func (a *App) keys() {
 	switch {
 	case a.field == "code":
 		a.numberPad()
+	case a.field == "backup":
+		// Everything needed for a recovery code is on this one layer.
+		// Never expose the IME, suggestions or other input methods here.
+		a.qwerty()
+		a.cap(keySide, keyTop+4*keyHeight, keyWidth, keyHeight, "Clear", "", true)
 	case a.keyboard == "注音":
 		a.daqian()
 	case a.keyboard == "abc":
@@ -65,7 +70,7 @@ func (a *App) keys() {
 	default:
 		a.symbols()
 	}
-	if a.field != "code" {
+	if a.field != "code" && a.field != "backup" {
 		a.controls()
 	}
 	a.layer.style = style
@@ -229,10 +234,8 @@ func (a *App) symbols() {
 func (a *App) numberPad() {
 	h := (Height - keyTop - 12) / 4
 	w := keyWidth / 3
-	for i, k := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "DEL"} {
-		if k != "" {
-			a.cap(keySide+(i%3)*w, keyTop+(i/3)*h, w, h, k, "", k == "DEL")
-		}
+	for i, k := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "Clear", "0", "DEL"} {
+		a.cap(keySide+(i%3)*w, keyTop+(i/3)*h, w, h, k, "", k == "DEL" || k == "Clear")
 	}
 }
 func (a *App) controls() {
@@ -325,24 +328,42 @@ func (a *App) input(y int, field, placeholder string, masked bool) {
 	a.hit(x, y, w, 109, func() { a.edit(field) })
 }
 func (a *App) credentials() {
+	switch a.screen {
+	case "code":
+		a.mfaView()
+		return
+	case "challenge", "remember":
+		a.authDecision()
+		return
+	}
 	a.icon("logo", 89, 85, 76, black)
 	a.text(150, 101, -46, "Discodle")
 	exit := a.leave
 	icon := "power"
 	switch a.screen {
-	case "code":
-		exit = func() { a.pending.Ticket = ""; a.code = ""; a.move("login") }
-		icon = "close"
+	case "login":
+		if a.reauth {
+			exit, icon = a.cancelLogin, "close"
+		}
 	case "save":
-		exit = func() { a.pass = ""; a.confirm = ""; a.move("settings") }
+		exit = func() {
+			a.pass, a.confirm = "", ""
+			if a.returnTo == "remember" {
+				a.move("remember")
+			} else {
+				a.move("settings")
+			}
+		}
 		icon = "close"
 	}
 	a.tool(icon, 989, 84, 45, exit)
 	title, caption, action := "Welcome back", "Sign in to your Discord account.", "Sign in"
 	run := a.signIn
 	switch a.screen {
-	case "code":
-		title, caption, action = "Two-factor sign-in", "Enter your six-digit authenticator code.", "Verify"
+	case "login":
+		if a.reauth {
+			title, caption = "Sign in again", "Close to return to your offline copy."
+		}
 	case "unlock":
 		title, caption, action = "Unlock Discodle", "Open your saved conversations on this Kindle.", "Unlock"
 		run = func() { a.storage(false) }
@@ -368,10 +389,8 @@ func (a *App) credentials() {
 	a.center(536, top+64, 32, caption, secondary)
 	switch a.screen {
 	case "login":
-		a.input(top+125, "login", "Email or phone", false)
+		a.input(top+125, "login", "Email or phone", a.field != "login")
 		a.input(top+260, "password", "Password", true)
-	case "code":
-		a.input(top+186, "code", "Six-digit code", true)
 	case "unlock":
 		a.input(top+186, "pass", "Local passphrase", true)
 	case "save":
@@ -379,12 +398,12 @@ func (a *App) credentials() {
 		a.input(top+260, "confirm", "Repeat passphrase", true)
 	}
 	a.pill(283, top+419, 506, 106, action, true, run)
-	a.noticeAt(536, top+586, space)
+	a.authFeedback(top + 565)
 	if a.field == "" {
 		switch a.screen {
 		case "login":
 			a.center(536, 1298, 29, "Unofficial client · Sign-in may risk your account.", secondary)
-			a.center(536, 1351, 29, "Your password is never saved.", secondary)
+			a.center(536, 1351, 29, "Discodle 0.3.2  ·  Your password is never saved.", secondary)
 		case "unlock":
 			a.center(536, 1305, -30, "Remove saved session", black)
 			a.hit(264, 1246, 544, 99, func() { a.returnTo = "unlock"; a.move("remove") })

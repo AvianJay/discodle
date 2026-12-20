@@ -15,8 +15,10 @@ func (a *App) Render() *image.Gray {
 	a.pics.visibleEmoji = 0
 	a.fill(0, 0, Width, Height, white)
 	switch a.screen {
-	case "login", "code", "save", "unlock":
+	case "login", "code", "save", "unlock", "challenge", "remember":
 		a.credentials()
+	case "sessionCheck":
+		a.checkScreen()
 	case "guilds", "channels":
 		a.directory()
 	case "messages":

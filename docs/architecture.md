@@ -1,4 +1,4 @@
-# Discodle 0.3.1 · implementation notes
+# Discodle 0.3.2 · implementation notes
 
 ## Runtime
 
@@ -14,11 +14,11 @@ Library scriptlet or optional KUALA menu
 
 `cmd/discodle` selects between X events, request completions and one optional sync timer. There is no frame clock. `internal/display` uses a full-display window with a Kindle Awesome title set before mapping. A primary pointer release counts as a tap. It does not suspend the Kindle UI or grab raw input. An optional short-lived Gateway connection is used only when the user confirms an application action with **Listen for a form**. See [rich rendering](renderer.md) and [input](ime.md). The app scales the logical page and tap coordinates together if the X geometry differs. Portrait is the target; no live rotation support.
 
-`internal/ui` keeps a single foreground state. Sign-in and optional TOTP lead to the server list; unlock starts at the cached list without a request. Server → channel → page → post exposes the full text, reactions, reply and optional preview. Compose is an append/backspace editor. There is no animation or scroll physics. Only the event loop applies completed requests. While an operation is outstanding the reader still handles visibility, exposure and window close, but ignores action taps to prevent duplicate writes. A slow connection can therefore delay further input.
+`internal/ui` keeps a single foreground state. [Sign-in](authentication.md) uses a password, optional MFA and an account check before the choice to persist; unlock starts at the cached list without a request. Server → channel → page → post exposes the full text, reactions, reply and optional preview. Compose is an append/backspace editor. There is no animation or scroll physics. Only the event loop applies completed requests. While an operation is outstanding the reader still handles visibility, exposure and window close, but ignores action taps to prevent duplicate writes. A slow connection can therefore delay further input.
 
 ### Network and cache
 
-`internal/client` sets the API host in the binary, does not follow redirects, uses certificate verification and imports Go's fallback CA set. The timeout is 15 seconds per request. Request headers, bodies, URLs and raw errors are not presented as diagnostics. One conservative cooldown covers API calls on rate limits. An expired session stops subsequent authenticated calls in that process. No API action is replayed by an application retry loop.
+`internal/client` sets the API host in the binary, does not follow redirects, uses certificate verification and imports Go's fallback CA set. The timeout is 15 seconds per request. Request headers, bodies, URLs and raw errors are not presented as diagnostics. An exhausted sign-in route does not block a separate factor route, but actual 429s pause API calls. An expired session stops authenticated calls until sign-in. No API action is replayed by an application retry loop.
 
 History uses `before` cursors, 20 newest-first records per request. The layout engine measures line breaks, reply previews, author groups, dates and reactions before packing each screen. Same-author posts less than five minutes apart share an author header unless a new day, reply or page intervenes. Each screen is drawn oldest to newest. Refresh replaces the head, retaining an older tail only when the oldest refreshed record anchors it. A disjoint head discards the old window. Reopening a channel promotes it in an eight-channel cache. Beyond 80 posts the reader keeps one further batch in memory and a trail of cursor IDs, refetching earlier batches when needed. The archive and draft are not written to disk. Manual Sync returns to the head. An unchanged automatic poll skips snapshot writes.
 
@@ -34,6 +34,7 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 
 ## Verification record
 
+- For 0.3.2, the native and emulated ARM tests exercised masked keypad taps, retry with leading zeroes, method selection, SMS request gating, backup codes, expired tickets, required actions, profile verification, encrypted restart and account isolation. These use synthetic HTTP responses, not a live Discord account. See [physical checks](authentication.md).
 - `go vet ./...`, `go test ./...` and native `go test -race -count=1 ./...` passed. Local HTTP contract tests cover direct sign-in, authenticator challenge, unsupported challenges, guilds, DMs, history, replies, reactions, throttling, failure handling and preview restrictions. No outbound account requests are needed.
 - UI tests exercise navigation, Traditional Chinese input, font coverage, pagination, local encrypted restart and offline access. To export the fictional test pages only, set `DISCODLE_RENDER_TEST=1` and run `go test -count=1 ./internal/ui -run 'TestPages|TestRichSurfaces'`. No fixture code is linked into the release.
 - Linux X11 integration tests passed at 1072 × 1448 with 8-, 16- and 24-bit Xvfb displays, including pixel readback, touch-equivalent pointer events and window close. On Linux: `DISCODLE_X11_TEST=1 xvfb-run -a -s '-screen 0 1072x1448x16' go test -count=1 ./internal/display`.
