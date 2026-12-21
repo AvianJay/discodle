@@ -1,4 +1,4 @@
-# Discodle 0.3.5 · implementation notes
+# Discodle 0.3.6 · implementation notes
 
 ## Runtime
 
@@ -25,7 +25,11 @@ DMs are sorted by last-message snowflake as an unsigned integer, falling back to
 
 The [Gateway protocol](https://docs.discord.com/developers/events/gateway) provides HELLO, heartbeat acknowledgements and sequence-based resume. User-specific events and guild subscriptions follow [observed user protocol behavior](https://docs.discord.food/gateway/gateway-events), not an approved OAuth scope. The reader uses the same Discodle identity as sign-in. Closing, hiding or changing accounts cancels the foreground socket. Short-lived failures have four bounded retries with backoff and jitter.
 
-Version 0.3.5 accepts a sequence of zero in READY and sends it back rather than a null heartbeat. It requests [deduplicated users and a prioritized READY](https://docs.discord.food/gateway/using-gateway#list-of-capabilities) plus per-packet zlib compression. This is not zlib-stream. The reader bounds each message at 8 MiB on the wire and 16 MiB decoded, validates the zlib trailer, and accepts uncompressed JSON too. Larger accounts can still exceed the cap. Loopback tests include mixed formats, corrupt compression, sequence zero and a large split initialization. An optional public HELLO-only test is `go test -count=1 -tags=gatewayprobe ./internal/client -run '^TestPublicGatewayHello$'`. It never sends IDENTIFY or RESUME.
+Discodle accepts a sequence of zero in READY and sends it back rather than a null heartbeat. It requests [deduplicated users and a prioritized READY](https://docs.discord.food/gateway/using-gateway#list-of-capabilities) plus per-packet zlib compression. This is not zlib-stream. An optional public HELLO-only test is `go test -count=1 -tags=gatewayprobe ./internal/client -run '^TestPublicGatewayHello$'`. It never sends IDENTIFY or RESUME.
+
+**Large startup snapshots (0.3.6).** A `READY size` report in 0.3.5 could mean either a WebSocket message larger than 8 MiB or decoded JSON larger than 16 MiB. The new reader validates text and independent zlib packets incrementally. It uses the ordinary decoder for small messages; beyond a 36 KiB prefix, it reuses that buffer to scan JSON, skipping guilds, channels and member lists without allocating per skipped member. It retains only bounded envelope/dispatch fields and the existing bounded DM settings projection. A message is not delivered until the end of the JSON and the compression checksum are validated.
+
+Network messages are capped at 64 MiB. Only READY and READY_SUPPLEMENTAL can exceed the normal 16 MiB decoded budget; their decoded limit is 128 MiB. When the type follows the payload, the reader provisionally enforces the startup ceiling and checks the ordinary budget before dispatch. These caps bound work, not preallocated buffers. `go test ./internal/client -run '^TestLiveStreamLargeStartup$' -bench BenchmarkLiveStreamReady -benchmem` exercises large loopback frames and measures the scanner with a generated ignored field. This is not a measure of application RSS or real account payload size.
 
 After automatic unlock the first WebSocket failure or an eight-second wait can trigger a single foreground HTTPS read. Fallback polling is restricted to the latest open conversation while online, and is disabled while hidden, composing, reading older pages, busy or connected. REST failure and Gateway failure have separate local diagnostic labels. Close reasons, response bodies, URLs and credentials never become diagnostic strings.
 

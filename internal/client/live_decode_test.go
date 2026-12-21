@@ -37,7 +37,7 @@ func compressedPacket(t *testing.T, payload string, padding int) []byte {
 
 func TestLivePacketEncoding(t *testing.T) {
 	client, server := loopbackGateway(t)
-	client.SetReadLimit(8 << 20)
+	client.SetReadLimit(liveWireLimit)
 	hello := compressedPacket(t, testHello, 0)
 	corrupt := bytes.Clone(hello)
 	corrupt[len(corrupt)-1] ^= 1
@@ -52,6 +52,7 @@ func TestLivePacketEncoding(t *testing.T) {
 		{websocket.BinaryMessage, []byte(" \r\n\t" + testHello), nil},
 		{websocket.BinaryMessage, corrupt, errLiveCompression},
 		{websocket.BinaryMessage, hello[:len(hello)-1], errLiveCompression},
+		{websocket.BinaryMessage, hello[:len(hello)/2], errLiveCompression},
 		{websocket.BinaryMessage, append(bytes.Clone(hello), hello...), errLiveCompression},
 		{websocket.BinaryMessage, []byte{0x78, 0, 0}, errLiveCompression},
 		{websocket.BinaryMessage, compressedPacket(t, `{"op":`, 0), errLiveFrame},
@@ -75,12 +76,12 @@ func TestLivePacketEncoding(t *testing.T) {
 
 func TestLivePacketLimits(t *testing.T) {
 	client, server := loopbackGateway(t)
-	client.SetReadLimit(8 << 20)
+	client.SetReadLimit(liveWireLimit)
 	body := compressedPacket(t, testHello, liveInflatedLimit-len(testHello)+1)
 	// The compressed packet may exceed the OS send buffer, so read in parallel.
 	done := make(chan error, 1)
 	go func() { done <- server.WriteMessage(websocket.BinaryMessage, body) }()
-	if readLiveFrame(client, &liveFrame{}) != websocket.ErrReadLimit || <-done != nil {
+	if readLiveFrame(client, &liveFrame{}) != errLiveInflatedLimit || <-done != nil {
 		t.Fatal("one byte beyond the decompressed limit should be rejected")
 	}
 	client.SetReadLimit(16)

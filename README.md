@@ -1,8 +1,8 @@
-# Discodle 0.3.5 · Paperwhite 4
+# Discodle 0.3.6 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. Public Gateway upgrade and HELLO were verified from that reader without signing in. The authenticated 0.3.5 WebSocket still needs an on-device check. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -45,7 +45,7 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 ## Live updates and ordering
 
 - **Live** at the bottom of the chat indicates a foreground Discord Gateway WebSocket. New posts are grouped for 0.7 seconds by default to reduce E-Ink redraws. For edits, reactions, missed events and larger posts, the reader refreshes the current message window. While you read older pages or type, it holds your position. Tap **New activity** to jump to the newest page.
-- **Settings → Connection & updates** controls Live updates, Connect after unlock, Fast (0.3 s), Balanced (0.7 s) or Quiet (3 s) grouping and fallback polling. These delays are display batching targets, not delivery guarantees. If Live cannot connect, the screen shows a short diagnostic, e.g. `READY size` or `WS 4004`. The circular arrow in Connection & updates retries the socket. `REST history` means the latest chat window needs a manual sync. Report only the short label, not a screenshot, log, or session material.
+- **Settings → Connection & updates** controls Live updates, Connect after unlock, Fast (0.3 s), Balanced (0.7 s) or Quiet (3 s) grouping and fallback polling. These delays are display batching targets, not delivery guarantees. The circular arrow retries the socket. `READY wire limit` means the incoming WebSocket message exceeded the network cap. `READY decoded limit` means the decompressed data exceeded its separate cap. `REST history` means the latest chat window needs a manual sync. Report only the short label, not a screenshot, log, or session material.
 - **Settings → Servers & DMs** controls local sorting and cached DM previews. By default the server rail and directory follow your Discord layout, including the order within each folder. Folders are flattened, not rendered as expandable groups. If settings are unavailable the reader keeps the previous order for current memberships. Tap Sync on the server list to reload it.
 - Direct and group messages share one newest-activity list. When Discord supplies DM favorites, they come first. Requests and spam stay at the end. Tap the speech bubbles to return to the top. The optional A–Z views never modify your account.
 

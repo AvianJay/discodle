@@ -285,7 +285,8 @@ func TestLiveDiagnostics(t *testing.T) {
 		expectStopped(t, l)
 	}
 	if wireReason(&websocket.CloseError{Code: 4004, Text: "untrusted"}, "READY") != "READY 4004" ||
-		wireReason(websocket.ErrReadLimit, "READY") != "READY size" || wireReason(errLiveCompression, "WS") != "WS zlib" {
+		wireReason(websocket.ErrReadLimit, "READY") != "READY wire limit" ||
+		wireReason(errLiveInflatedLimit, "READY") != "READY decoded limit" || wireReason(errLiveCompression, "WS") != "WS zlib" {
 		t.Fatal("unexpected socket diagnostic")
 	}
 }

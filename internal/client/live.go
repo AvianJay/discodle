@@ -275,7 +275,14 @@ func favoriteDMs(b []byte) []string {
 		len(row.Overrides) == 0 || row.Overrides[0] != '[' {
 		return nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(row.Overrides))
+	return favoriteOverrides(row.Overrides)
+}
+
+func favoriteOverrides(raw []byte) []string {
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	if _, err := dec.Token(); err != nil {
 		return nil
 	}
@@ -374,7 +381,7 @@ func (l *Live) dispatch(kind string, d liveData) {
 }
 
 func liveReadFailure(err error) liveResult {
-	if errors.Is(err, errLiveCompression) || errors.Is(err, errLiveFrame) {
+	if errors.Is(err, errLiveCompression) || errors.Is(err, errLiveFrame) || errors.Is(err, errLiveInflatedLimit) {
 		return stopLive
 	}
 	switch {
@@ -394,7 +401,9 @@ func wireReason(err error, stage string) string {
 		// A close reason string may contain identifying or sensitive material.
 		return stage + " " + strconv.Itoa(closeErr.Code)
 	case errors.Is(err, websocket.ErrReadLimit):
-		return stage + " size"
+		return stage + " wire limit"
+	case errors.Is(err, errLiveInflatedLimit):
+		return stage + " decoded limit"
 	case errors.Is(err, errLiveCompression):
 		return stage + " zlib"
 	case errors.Is(err, errLiveFrame):
@@ -405,10 +414,10 @@ func wireReason(err error, stage string) string {
 }
 
 // One reader, one writer. On return, closing the socket interrupts an idle
-// ReadJSON, and closing done releases a reader waiting to deliver a frame.
+// reader, and closing done releases a reader waiting to deliver a frame.
 func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s *liveSession) liveResult {
 	defer conn.Close()
-	conn.SetReadLimit(8 << 20)
+	conn.SetReadLimit(liveWireLimit)
 	frames, done := make(chan liveFrame), make(chan struct{})
 	defer close(done)
 	go func() {
