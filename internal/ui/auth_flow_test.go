@@ -113,6 +113,62 @@ func guildsAfterLogin() authExchange {
 
 const offeredMethods = `{"mfa":true,"totp":true,"backup":true,"sms":true,"ticket":"fixture-challenge"}`
 
+func TestLoginFactorOverrunAndDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		method client.Method
+		label  string
+		length int
+		x, y   int
+		symbol string
+	}{
+		{client.TOTP, "TOTP", 6, 536, 1367, "0"},
+		{client.SMS, "SMS", 6, 884, 1091, "6"},
+		{client.Backup, "Backup", 8, 68, 1045, "q"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			a := testApp(t)
+			var s authScript
+			s.attach(a)
+			s.login(t, a, 200, offeredMethods, "code")
+			a.selectMethod(tc.method)
+			if tc.method == client.SMS {
+				s.steps = []authExchange{{path: "/auth/mfa/sms/send", status: 200, reply: `{}`}}
+				a.sendSMS()
+			}
+			s.finish(t, a, "code")
+			typeRepeated := func(n int) {
+				t.Helper()
+				for range n {
+					a.Tap(tc.x, tc.y)
+					a.Render()
+				}
+			}
+			typeRepeated(tc.length + 1)
+			if a.code != "" || a.notice == "" || authTarget(a, 536, 670) {
+				t.Fatal("extra touch must clear entry and disable Verify")
+			}
+			a.Tap(536, 670)
+			s.finish(t, a, "code") // No request, not even a truncated prefix.
+			typeRepeated(tc.length - 1)
+			if authTarget(a, 536, 670) {
+				t.Fatal("incomplete re-entry enabled verification")
+			}
+			typeRepeated(1)
+			s.steps = []authExchange{answer(tc.method, strings.Repeat(tc.symbol, tc.length), true)}
+			a.Tap(536, 670)
+			s.finish(t, a, "code")
+			if a.diag != "MFA · 60008 · "+tc.label || a.code != "" || a.notice == "" {
+				t.Fatal("rejection must identify the submitted factor without leaking entry")
+			}
+			typeRepeated(1)
+			if a.diag != "" || a.notice != "" || len(a.code) != 1 {
+				t.Fatal("new entry retained stale rejection feedback")
+			}
+			s.finish(t, a, "code")
+		})
+	}
+}
+
 func TestLoginRetryAndEncryptedRestart(t *testing.T) {
 	a := testApp(t)
 	var s authScript

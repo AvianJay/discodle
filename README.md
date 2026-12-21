@@ -1,4 +1,4 @@
-# Discodle 0.3.2 · Paperwhite 4
+# Discodle 0.3.3 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
@@ -40,7 +40,7 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 2. Choose a method offered by Discord: **Authenticator** (six digits, including leading zeroes), **Backup code** (eight letters/digits without the hyphen) or **SMS** (tap **Send SMS code** first). Tap **Verify** once. Changing the method clears the entry.
 3. After Discord accepts the sign-in, Discodle checks the account. If the connection drops at **Confirm your session**, **Retry check** does not submit another code. Choose **Save encrypted session** or **This session only**.
 
-**Current code rejected?** Check the Discord entry and automatic time on the phone that generates it. `MFA · 60008` indicates a code rejection; `MFA · 60006` or `60009` means restart sign-in. A verification prompt is a different issue. Report only the short diagnostic label, never login details, codes, screenshots or logs. See [sign-in troubleshooting and the physical test checklist](docs/authentication.md).
+**Upgrading after `MFA · 60008`?** Exit, update, confirm **0.3.3** on the welcome screen, then start a new sign-in. This build supplies the missing Discodle client identity throughout login. Try one newly rotated authenticator code not used elsewhere. If official Discord accepts fresh codes but Discodle still fails, stop there. Don't consume a backup code for testing. Report only the short diagnostic label, never login details, codes, screenshots or logs. See [sign-in troubleshooting and the physical test checklist](docs/authentication.md).
 
 ## Read and write
 

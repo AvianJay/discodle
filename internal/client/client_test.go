@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,35 @@ import (
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Apply the same contract to every real request path exercised by scripted,
+// including bootstrap, password, all three factors, profile and CDN previews.
+// Validate an allowlist rather than logging the header or its decoded contents.
+func checkIdentity(t *testing.T, r *http.Request) {
+	t.Helper()
+	values := r.Header.Values("X-Super-Properties")
+	if r.URL.Host != "discord.com" || !(r.URL.Path == "/api/v10/experiments" ||
+		r.URL.Path == "/api/v10/auth/login" || strings.HasPrefix(r.URL.Path, "/api/v10/auth/mfa/")) {
+		if len(values) != 0 {
+			t.Error("login properties sent outside sign-in")
+		}
+		return
+	}
+	if len(values) != 1 {
+		t.Error("expected one client properties header on the API request")
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(values[0])
+	var fields map[string]string
+	if err != nil || json.Unmarshal(data, &fields) != nil {
+		t.Error("invalid client properties encoding")
+		return
+	}
+	want := map[string]string{"os": "Linux", "device": "Kindle", "browser": "Discodle"}
+	if !reflect.DeepEqual(fields, want) || !strings.HasPrefix(r.UserAgent(), "Discodle/") {
+		t.Error("inconsistent or unexpected client identity")
+	}
+}
 
 type exchange struct {
 	method, url string
@@ -41,6 +71,7 @@ func scripted(t *testing.T, initial string, steps ...exchange) *Client {
 		}
 		s := steps[n]
 		n++
+		checkIdentity(t, r)
 		if r.Method != s.method || r.URL.String() != s.url {
 			t.Errorf("request %d: wrong method, host, path or query", n)
 		}

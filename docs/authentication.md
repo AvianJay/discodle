@@ -1,16 +1,18 @@
-# Sign-in on the Paperwhite · 0.3.2
+# Sign-in on the Paperwhite · 0.3.3
 
-**Physical validation is pending.** On 0.3.1, the Kindle reached the authenticator screen but a current code appeared to fail. That build showed the same generic error for several different failures. This does **not** establish that Discord rejected the six digits. On a fresh sign-in, check whether verification reaches **Stay signed in?** and then opens the server list.
+**Physical validation of 0.3.3 is pending.** A Kindle running 0.3.2 received `60008` with both an authenticator and a backup code, while fresh authenticator codes worked in official Discord. The server rejected the verification request before the account check or session save. This result alone does not tell us why.
+
+Version 0.3.3 adds the missing [client properties](https://docs.discord.food/reference#client-properties) to anonymous sign-in. [Neucord #48](https://github.com/faetalize/neucord/pull/48) reports a matching failure resolved by identifying its own client; [Miranda NG](https://github.com/miranda-ng/miranda-ng/commit/6a5dfaa115d2c784461a652207931d227b314053) also changed client metadata for this symptom. Neither result proves that Discord will accept a particular Kindle sign-in.
 
 ## If a current code fails
 
-1. Use the Discord entry for the correct account in your authenticator. Check automatic time on the **phone** that generates the code. The Kindle submits the digits; it does not generate them. The Kindle still needs Wi-Fi and a correct clock for HTTPS.
-2. Choose **Authenticator**. Enter a newly rotated six-digit code, including leading zeroes. Check the six progress marks and tap **Verify** once.
+1. Exit the previous build. Check for **0.3.3** on the welcome screen. Start a new login rather than resuming an old verification attempt. Keep your official Discord session open.
+2. Choose **Authenticator** for the same account. Enter one newly rotated six-digit code, including leading zeroes. Do not reuse a code already entered in another client. Check the six progress marks and tap **Verify** once.
 3. Use the **stage and short diagnostic label**, not a screenshot or log, to distinguish the outcomes:
 
 | Result | What to do |
 | --- | --- |
-| `MFA · 60008` | Discord rejected that factor. Check the account and timing before one fresh attempt. Do not repeatedly submit the same code. |
+| `MFA · 60008 · TOTP`, `Backup` or `SMS` | Discord rejected verification. The suffix identifies the selected method, not the cause. Stop if fresh codes work elsewhere. Do not spend another recovery code to investigate. |
 | `MFA · 60006`, `MFA · 60009` or `MFA · ticket` | The sign-in attempt is no longer valid. Start again; changing the digits alone won't repair it. |
 | Rate limit or service unavailable | Wait for the indicated delay or service recovery. No automatic code resubmission. |
 | CAPTCHA, passkey-only, phone or email verification, account action | Stop. Complete any legitimate check in official Discord on a supported device. Start a new attempt on Kindle. A challenge may recur; approval elsewhere is not automatically transferred. |
@@ -20,6 +22,8 @@
 Keep all credentials on your own devices. Never share a password, authenticator or recovery code, login link, session material, local passphrase, vault, or request/response dump. The short diagnostic is **not** the number you typed.
 
 ## What changed
+
+Discodle now reuses its public Gateway identity (`Linux`, `Discodle`, `Kindle`) in the `X-Super-Properties` header for bootstrap, password, verification and SMS requests only. There are no account details, unique IDs, borrowed client versions or browser credentials in the header. It is not sent to the CDN or attached to authenticated REST requests. All normal approval and verification gates remain in place. An extra tap beyond six digits or eight backup characters now clears the input instead of allowing a truncated submission.
 
 The 0.3.1 TOTP request already kept the code as text and forwarded the login instance identifier when present. Version 0.3.2 binds the offered methods, attempt identifiers, in-memory cookies and any server-issued fingerprint to a single attempt. Only an offered method is selectable. Login MFA is distinct from additional verification for an already authenticated action. The client checks the returned account identity before accepting a session.
 

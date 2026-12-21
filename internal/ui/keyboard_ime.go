@@ -170,6 +170,16 @@ func (a *App) add(s string) bool {
 			return false // Excludes spaces and optional grouping hyphens.
 		}
 	}
+	if a.field == "code" || a.field == "backup" {
+		a.diag = ""
+		// Do not silently submit a truncated code after an extra touch.
+		// Repeated digits are valid; never use a timing-based debounce.
+		if len(*v) >= limit {
+			*v = ""
+			a.notice = "Extra tap detected. Entry cleared. Re-enter the entire code."
+			return false
+		}
+	}
 	if len(utf16.Encode([]rune(*v+s))) > limit {
 		a.notice = "Text limit reached."
 		return false

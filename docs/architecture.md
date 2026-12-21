@@ -1,4 +1,4 @@
-# Discodle 0.3.2 · implementation notes
+# Discodle 0.3.3 · implementation notes
 
 ## Runtime
 
@@ -34,6 +34,7 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 
 ## Verification record
 
+- For 0.3.3, the HTTP contract tests check Discodle's three public identity fields throughout anonymous login and exclude the sign-in header from authenticated and media requests. Keypad tests cover extra taps, intentional repeats, fresh entry after rejection and separate TOTP, backup and SMS labels.
 - For 0.3.2, the native and emulated ARM tests exercised masked keypad taps, retry with leading zeroes, method selection, SMS request gating, backup codes, expired tickets, required actions, profile verification, encrypted restart and account isolation. These use synthetic HTTP responses, not a live Discord account. See [physical checks](authentication.md).
 - `go vet ./...`, `go test ./...` and native `go test -race -count=1 ./...` passed. Local HTTP contract tests cover direct sign-in, authenticator challenge, unsupported challenges, guilds, DMs, history, replies, reactions, throttling, failure handling and preview restrictions. No outbound account requests are needed.
 - UI tests exercise navigation, Traditional Chinese input, font coverage, pagination, local encrypted restart and offline access. To export the fictional test pages only, set `DISCODLE_RENDER_TEST=1` and run `go test -count=1 ./internal/ui -run 'TestPages|TestRichSurfaces'`. No fixture code is linked into the release.

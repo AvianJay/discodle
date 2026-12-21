@@ -301,12 +301,12 @@ func authProblem(path string, status int, b []byte) error {
 	known := func() string { return prefix + fmt.Sprint(number) }
 	verifying := stage(path) == "MFA"
 	rejected := func(ref string) error {
-		help := "Code rejected. Use a fresh code for this account."
+		help := "Discord rejected verification. Do not reuse an earlier code."
 		switch path {
 		case "/auth/mfa/backup":
-			help = "Backup code rejected. Check that it is unused and entered correctly."
+			help = "Discord rejected backup verification. Check the account in the official app."
 		case "/auth/mfa/totp":
-			help = "Code rejected. Check the account and phone time, then use a fresh code."
+			help = "Discord rejected verification. If fresh codes work in Discord, stop here."
 		}
 		return &AuthError{Help: help, Ref: ref}
 	}

@@ -63,7 +63,7 @@ func (c *Client) InteractForForm(guild, channel string, m Message, control Compo
 	if conn.ReadJSON(&frame) != nil || frame.Op != 10 || json.Unmarshal(frame.D, &hello) != nil || hello.Interval < 32000 {
 		return nil, errGateway
 	}
-	identify := map[string]any{"op": 2, "d": map[string]any{"token": c.token, "properties": map[string]string{"os": "Linux", "browser": "Discodle", "device": "Kindle"}, "compress": false, "large_threshold": 50}}
+	identify := map[string]any{"op": 2, "d": map[string]any{"token": c.token, "properties": json.RawMessage(clientIdentity), "compress": false, "large_threshold": 50}}
 	if conn.WriteJSON(identify) != nil {
 		return nil, errGateway
 	}

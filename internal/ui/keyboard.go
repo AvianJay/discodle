@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"discodle/internal/client"
 	"discodle/internal/ime"
 )
 
@@ -403,7 +404,7 @@ func (a *App) credentials() {
 		switch a.screen {
 		case "login":
 			a.center(536, 1298, 29, "Unofficial client · Sign-in may risk your account.", secondary)
-			a.center(536, 1351, 29, "Discodle 0.3.2  ·  Your password is never saved.", secondary)
+			a.center(536, 1351, 29, "Discodle "+client.Version+"  ·  Your password is never saved.", secondary)
 		case "unlock":
 			a.center(536, 1305, -30, "Remove saved session", black)
 			a.hit(264, 1246, 544, 99, func() { a.returnTo = "unlock"; a.move("remove") })

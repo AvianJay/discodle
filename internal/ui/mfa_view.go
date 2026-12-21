@@ -81,6 +81,13 @@ func (a *App) mfaView() {
 			hint = "Request a code on your registered phone."
 		}
 	}
+	if a.diag != "" && !waitingSMS && a.notice != "" && len(a.code) == 0 {
+		// Avoid encouraging repeated attempts after a rejection or timeout.
+		hint = "Pause before retrying. Check the account."
+		if a.method == client.Backup {
+			hint = "Do not use another backup code just to test."
+		}
+	}
 	a.center(536, 422, 32, hint, secondary)
 	if waitingSMS {
 		a.icon("chat", 536, 531, 64, secondary)

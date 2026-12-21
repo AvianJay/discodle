@@ -157,6 +157,18 @@ func (a *App) authFailure(stage string, err error) {
 	a.diag, a.notice = stage, err.Error()
 	if issue != nil {
 		a.diag = issue.Ref
+		if stage == "MFA" && issue.Ref == "MFA · 60008" {
+			// The same server error can follow several different methods.
+			// Only identify the endpoint we used, not a presumed cause.
+			switch a.method {
+			case client.TOTP:
+				a.diag += " · TOTP"
+			case client.Backup:
+				a.diag += " · Backup"
+			case client.SMS:
+				a.diag += " · SMS"
+			}
+		}
 	}
 	if stage == "MFA" && a.method == client.Backup && errors.Is(err, client.ErrOffline) {
 		a.notice = "Connection lost. This backup code may have been used."

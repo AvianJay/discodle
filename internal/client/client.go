@@ -5,6 +5,7 @@ package client
 import (
 	"bytes"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,14 @@ import (
 
 const api = "https://discord.com/api/v10"
 const Batch = 20
+const Version = "0.3.3"
+
+// Report this app's own Gateway identity throughout the anonymous sign-in
+// transaction. Never borrow a browser identity, build number or device ID.
+// This constant contains only public product metadata, not per-user state.
+const clientIdentity = `{"os":"Linux","browser":"Discodle","device":"Kindle"}`
+
+var loginProperties = base64.StdEncoding.EncodeToString([]byte(clientIdentity))
 
 var (
 	ErrOffline   = errors.New("No connection. Check Wi-Fi and clock.")
@@ -91,6 +100,7 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 		// The cookie jar belongs only to this unauthenticated transaction.
 		// It is never attached to c.http, which also services anonymous CDN reads.
 		transport = c.login.http
+		req.Header.Set("X-Super-Properties", loginProperties)
 		if c.login.fingerprint != "" {
 			req.Header.Set("X-Fingerprint", c.login.fingerprint)
 		}
@@ -98,7 +108,7 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "Discodle/0.3.2 (Kindle; unofficial personal client)")
+	req.Header.Set("User-Agent", "Discodle/"+Version+" (Kindle; unofficial personal client)")
 	resp, err := transport.Do(req)
 	if err != nil {
 		return ErrOffline
