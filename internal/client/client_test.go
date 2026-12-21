@@ -198,7 +198,7 @@ func TestChannelSelection(t *testing.T) {
 		want  []Item
 	}{
 		{"7", []Item{{ID: "2", Name: "公告"}, {ID: "1", Name: "chat"}}},
-		{"dm", []Item{{ID: "8", Name: "玲", OwnerID: "123", Icon: "abc"}, {ID: "9", Name: "a, b", Group: true, Icon: "def"}}},
+		{"dm", []Item{{ID: "9", Name: "a, b", Group: true, Icon: "def"}, {ID: "8", Name: "玲", OwnerID: "123", Icon: "abc"}}},
 	} {
 		if got, err := c.Channels(tc.guild); err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Error("wrong channel type, order or display name")

@@ -24,7 +24,7 @@ See the [QR client comparison](qr-login.md) for the Go bridge, desktop implement
 
 The application has one direct connection mode. No bot, companion host, or third-party login service is involved.
 
-1. The first launch shows a sign-in form. A subsequent launch with an encrypted offline copy shows a local passphrase prompt instead. Unlocking it does not send a request.
+1. The first launch shows a sign-in form. A subsequent launch with an encrypted offline copy shows a local passphrase prompt instead. Unlock is local. After it succeeds, the client connects by default; disable **Connect after unlock** to stay offline until you request a sync.
 2. Direct HTTPS from the Kindle to Discord, not a third-party proxy. [Sign-in](authentication.md) supports password and offered TOTP, backup-code or SMS methods. It does not import tokens, scan QR codes or need the authenticator seed. Stop at CAPTCHA, new-location verification, passkey-only or other unsupported challenges. Do not retry in a loop or disable TLS verification.
 3. A successful session holds broad account authority, **not** a narrowly scoped OAuth grant. Messages, replies and reactions are real actions by that person. Persistence is optional and includes the session credential inside the encrypted local file. Losing local session state does not guarantee server-side revocation. If compromise is suspected, use an official client on a trusted device to review sessions, revoke access and change the password.
 
@@ -32,7 +32,7 @@ Research references: Discord Userdoccers' [authentication](https://docs.discord.
 
 ## Reading and writing limitations
 
-The design uses REST v10 rather than a persistent Gateway connection. The following [public message API](https://docs.discord.com/developers/resources/message) constraints inform the reader, but do not grant third-party personal access:
+The design uses REST v10 with a foreground Gateway connection. The following [public message API](https://docs.discord.com/developers/resources/message) constraints inform the reader, but do not grant third-party personal access:
 
 - **Browsing:** Guild membership does not ensure access to every channel. View Channel and Read Message History matter; missing history permission can look like an empty result. A server list does not imply complete thread, forum, DM or voice support.
 - **Paging:** The API returns newest first, 1–100 messages per request, with at most one of `before`, `after` or `around`. A network batch is not a screen page. Polling can miss edits, removals and permission changes outside the fetched window. Offline pages may be stale; don't treat them as a complete archive or an indicator of official unread state.

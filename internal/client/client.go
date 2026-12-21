@@ -24,7 +24,7 @@ import (
 
 const api = "https://discord.com/api/v10"
 const Batch = 20
-const Version = "0.3.3"
+const Version = "0.3.4"
 
 // Report this app's own Gateway identity throughout the anonymous sign-in
 // transaction. Never borrow a browser identity, build number or device ID.
@@ -190,6 +190,9 @@ func (c *Client) cooldown(value string) {
 func (c *Client) throttled() error {
 	return rateError(c.waitUntil)
 }
+
+// RetryAt is read only when the serialized REST worker has returned.
+func (c *Client) RetryAt() time.Time { return c.waitUntil }
 func rateError(until time.Time) error {
 	return fmt.Errorf("Rate limit. Wait %.0f s.", math.Ceil(time.Until(until).Seconds()))
 }
@@ -223,6 +226,10 @@ type Item struct {
 	OwnerID  string `json:",omitempty"`     // The recipient of a one-to-one DM.
 	Group    bool   `json:",omitempty"`     // Group DM icons use a different CDN path.
 	Category string `json:",omitempty"`     // Parent guild category, if visible.
+	// Kept in the encrypted directory so returning offline retains inbox order.
+	LastMessageID  string `json:"last_message_id,omitempty"`
+	MessageRequest bool   `json:"is_message_request,omitempty"`
+	Spam           bool   `json:"is_spam,omitempty"`
 }
 
 func valid(id string) bool { n, e := strconv.ParseUint(id, 10, 64); return e == nil && n > 0 }
@@ -308,6 +315,9 @@ func (c *Client) Channels(guild string) ([]Item, error) {
 			ch.Name = "Conversation"
 		}
 		out = append(out, ch.Item)
+	}
+	if guild == "dm" {
+		SortDMs(out)
 	}
 	return out, nil
 }

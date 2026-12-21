@@ -1,12 +1,12 @@
-# Sign-in on the Paperwhite · 0.3.3
+# Sign-in on the Paperwhite · 0.3.4
 
-**Physical validation of 0.3.3 is pending.** A Kindle running 0.3.2 received `60008` with both an authenticator and a backup code, while fresh authenticator codes worked in official Discord. The server rejected the verification request before the account check or session save. This result alone does not tell us why.
+**A user confirmed successful physical sign-in with 0.3.3.** The same Kindle running 0.3.2 had received `60008` with both an authenticator and a backup code, while fresh authenticator codes worked in official Discord. The server rejected the verification request before the account check or session save. This result alone does not tell us why.
 
 Version 0.3.3 adds the missing [client properties](https://docs.discord.food/reference#client-properties) to anonymous sign-in. [Neucord #48](https://github.com/faetalize/neucord/pull/48) reports a matching failure resolved by identifying its own client; [Miranda NG](https://github.com/miranda-ng/miranda-ng/commit/6a5dfaa115d2c784461a652207931d227b314053) also changed client metadata for this symptom. Neither result proves that Discord will accept a particular Kindle sign-in.
 
 ## If a current code fails
 
-1. Exit the previous build. Check for **0.3.3** on the welcome screen. Start a new login rather than resuming an old verification attempt. Keep your official Discord session open.
+1. Exit the previous build. Check for **0.3.3 or newer** on the welcome screen. Start a new login rather than resuming an old verification attempt. Keep your official Discord session open.
 2. Choose **Authenticator** for the same account. Enter one newly rotated six-digit code, including leading zeroes. Do not reuse a code already entered in another client. Check the six progress marks and tap **Verify** once.
 3. Use the **stage and short diagnostic label**, not a screenshot or log, to distinguish the outcomes:
 

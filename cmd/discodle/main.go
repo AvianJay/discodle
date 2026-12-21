@@ -40,6 +40,7 @@ func run() error {
 		return err
 	}
 	defer w.Close()
+	defer a.PauseUpdates()
 	width, height := w.Size()
 	var scaled *image.Gray
 	if width != ui.Width || height != ui.Height {
@@ -49,6 +50,7 @@ func run() error {
 	var period time.Duration
 	hidden := false
 	for !a.Done() {
+		paint := true
 		select {
 		case e, ok := <-w.Events():
 			if !ok || e.Kind == "close" {
@@ -66,6 +68,13 @@ func run() error {
 			}
 		case done := <-a.Ready:
 			done()
+		case event, ok := <-a.LiveEvents():
+			paint = a.OnLive(event, ok)
+		case <-a.LiveWake():
+			paint = a.FlushLive()
+		case <-a.SaveDue():
+			a.SaveLive()
+			paint = false
 		case <-alarm:
 			alarm = nil
 			period = 0
@@ -82,7 +91,7 @@ func run() error {
 				alarm = time.After(d)
 			}
 		}
-		if hidden {
+		if hidden || !paint {
 			continue
 		}
 		page := a.Render()

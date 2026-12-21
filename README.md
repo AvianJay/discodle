@@ -1,8 +1,8 @@
-# Discodle 0.3.3 · Paperwhite 4
+# Discodle 0.3.4 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
-**Prototype status:** The packaged ARM binary opened and accepted touch-equivalent input under QEMU with a 1072 × 1448 virtual display. Automated tests use local data. Live Discord login, votes, app interactions, on-device installation, battery use and physical panel refresh have not been verified.
+**Prototype status:** A user confirmed successful sign-in on a physical Kindle with 0.3.3. The new 0.3.4 directory and Gateway behavior has been tested using synthetic data, a local WebSocket server and ARM emulation, not a live account. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -40,7 +40,14 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 2. Choose a method offered by Discord: **Authenticator** (six digits, including leading zeroes), **Backup code** (eight letters/digits without the hyphen) or **SMS** (tap **Send SMS code** first). Tap **Verify** once. Changing the method clears the entry.
 3. After Discord accepts the sign-in, Discodle checks the account. If the connection drops at **Confirm your session**, **Retry check** does not submit another code. Choose **Save encrypted session** or **This session only**.
 
-**Upgrading after `MFA · 60008`?** Exit, update, confirm **0.3.3** on the welcome screen, then start a new sign-in. This build supplies the missing Discodle client identity throughout login. Try one newly rotated authenticator code not used elsewhere. If official Discord accepts fresh codes but Discodle still fails, stop there. Don't consume a backup code for testing. Report only the short diagnostic label, never login details, codes, screenshots or logs. See [sign-in troubleshooting and the physical test checklist](docs/authentication.md).
+**Upgrading from 0.3.3?** Keep the encrypted copy and unlock as usual. No need to sign in again unless Discord has expired the session. For sign-in problems report only the short diagnostic label, never login details, codes, screenshots or logs. See [sign-in troubleshooting](docs/authentication.md).
+
+## Live updates and ordering
+
+- **Live** at the bottom of the chat indicates a foreground Discord Gateway WebSocket. New posts are grouped for 0.7 seconds by default to reduce E-Ink redraws. For edits, reactions, missed events and larger posts, the reader refreshes the current message window. While you read older pages or type, it holds your position. Tap **New activity** to jump to the newest page.
+- **Settings → Connection & updates** controls Live updates, Connect after unlock, Fast (0.3 s), Balanced (0.7 s) or Quiet (3 s) grouping and optional fallback polling. These delays are display batching targets, not delivery guarantees. **Live unavailable** means the connection stopped; check Wi-Fi and tap Sync to try again. Turn off both live and automatic unlock for manual, offline-first use.
+- **Settings → Servers & DMs** controls local sorting and cached DM previews. By default the server rail and directory follow your Discord layout, including the order within each folder. Folders are flattened, not rendered as expandable groups. If settings are unavailable the reader keeps the previous order for current memberships. Tap Sync on the server list to reload it.
+- Direct and group messages share one newest-activity list. When Discord supplies DM favorites, they come first. Requests and spam stay at the end. Tap the speech bubbles to return to the top. The optional A–Z views never modify your account.
 
 ## Read and write
 
@@ -58,9 +65,9 @@ Storage is opt-in at sign-in or under **Settings → Save offline**. Choose a se
 
 An expired session prompts for sign-in without deleting the encrypted copy. Verified same-account renewal retains messages. A different or unidentified account requires confirmation before replacing the old copy. On older vaults tap **Sync** from the server list while the old session is valid to associate it with your account.
 
-Unlock starts locally. Read previously fetched pages in up to eight conversations, up to 80 recent messages each. Tap **Sync** to reconnect. Uncached entries, older history outside the window, previews and writing require the network. Cached content may be stale. **Clear cached messages** keeps the session.
+Unlock starts locally and connects automatically by default, including after upgrading a saved session. If you prefer to stay offline, turn off **Connect after unlock**. Read previously fetched pages in up to eight conversations, up to 80 recent messages each. Tap **Sync** to reconnect. Uncached entries, older history outside the window, previews and writing require the network. Cached content may be stale. **Clear cached messages** keeps the session.
 
-Sync defaults to manual. Choose 1, 5, 15 or 30 minutes in Settings. Polling runs only online on the newest page of the visible conversation. The app does not enable Wi-Fi or override sleep. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
+The foreground socket and heartbeats use more power than manual reading. Hiding or exiting the app disconnects it. Without a live connection you can use manual refresh or 1, 5, 15 or 30 minute polling on the newest page while online. The app does not enable Wi-Fi or override sleep. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
 
 Visible server and profile pictures load anonymously from Discord's CDN as small grayscale images. **Settings → Profile pictures** disables these downloads. The in-memory artwork cache disappears on exit. Missing images use locally illustrated avatars or server initials.
 
@@ -74,7 +81,7 @@ Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-s
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. There is no persistent Gateway session, push notification service, voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. There is no background notification service, voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
 
 ## Build
 

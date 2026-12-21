@@ -255,6 +255,9 @@ func (a *App) messages() {
 		newer = func() { a.browse(false) }
 	}
 	status := "Latest"
+	if a.db.Session != "" && !a.db.NoLive {
+		status = a.liveStatus()
+	}
 	if !h.Updated.IsZero() {
 		status += "  ·  " + h.Updated.Local().Format("15:04")
 	}
@@ -264,6 +267,10 @@ func (a *App) messages() {
 		status = fmt.Sprintf("%d / %d", a.page+1, len(pages))
 	} else if a.offline {
 		status = "Offline copy"
+	}
+	if !a.latest() && (a.live.refresh || len(a.live.incoming) != 0) && a.feedback() == "" {
+		status = "New activity  ·  Jump to latest"
+		a.hit(280, 1205, 512, 97, func() { a.load(false, false) })
 	}
 	a.fill(margin, chatEnd+5, space, 2, light)
 	if a.feedback() != "" {

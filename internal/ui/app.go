@@ -33,6 +33,14 @@ type library struct {
 	Recent    []string
 	Minutes   int
 	HideIcons bool `json:",omitempty"`
+	// Negative booleans give existing encrypted snapshots the new defaults.
+	NoLive        bool            `json:",omitempty"`
+	UnlockOffline bool            `json:",omitempty"`
+	HidePreviews  bool            `json:",omitempty"`
+	AlphaGuilds   bool            `json:",omitempty"`
+	AlphaDMs      bool            `json:",omitempty"`
+	BatchMS       int             `json:",omitempty"`
+	FavoriteDMs   map[string]bool `json:",omitempty"`
 }
 
 func empty() library { return library{Rooms: map[string][]client.Item{}, Books: map[string]*history{}} }
@@ -110,6 +118,7 @@ type App struct {
 	folded                             map[string]bool
 	selectedServerPage                 int
 	db                                 library
+	live                               liveState
 	api                                *client.Client
 	vault                              *vault.Vault
 	path                               string
@@ -120,6 +129,7 @@ type App struct {
 	diag                               string
 	verifiedSession, verifiedID        string
 	newClient                          func(string) *client.Client
+	startLive                          func(*client.Client) liveStream
 	login, secret, code, pass, confirm string
 	keyState
 	interactionState
@@ -147,6 +157,7 @@ func New(assetDir, path string) (*App, error) {
 		return nil, err
 	}
 	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
+	a.startLive = func(c *client.Client) liveStream { return c.StartLive() }
 	if err := a.initKeyboard(assetDir); err != nil {
 		return nil, err
 	}
@@ -160,6 +171,7 @@ func (a *App) Clean() bool { full := a.full; a.full = false; return full }
 func (a *App) Hide(hide bool) {
 	a.hidden = hide
 	if hide {
+		a.pauseLive()
 		a.pics.cancel()
 		a.secret, a.code, a.pass, a.confirm = "", "", "", ""
 		if a.field == "login" {
@@ -169,7 +181,7 @@ func (a *App) Hide(hide bool) {
 	}
 }
 func (a *App) Interval() time.Duration {
-	if a.hidden || a.busy != "" || a.screen != "messages" || a.page != 0 || a.archive != nil || a.offline || a.db.Minutes <= 0 {
+	if a.hidden || a.busy != "" || a.screen != "messages" || a.page != 0 || a.archive != nil || a.offline || a.db.Minutes <= 0 || a.live.connected {
 		return 0
 	}
 	return time.Duration(a.db.Minutes) * time.Minute
@@ -217,6 +229,7 @@ func (a *App) work(label string, job func() func()) {
 	go func() { done := job(); a.Ready <- func() { a.busy = ""; done() } }()
 }
 func (a *App) save() {
+	a.live.saveDue = nil
 	if a.vault != nil {
 		if err := a.vault.Save(a.db); err != nil {
 			a.notice = "Could not update offline copy."
@@ -273,10 +286,27 @@ func (a *App) storage(create bool) {
 					return
 				}
 				a.db = data
+				// Older snapshots did not record DM activity. Use the cached
+				// message ID until the first online directory refresh.
+				inbox := a.db.Rooms["dm"]
+				for i := range inbox {
+					if h := a.db.Books[inbox[i].ID]; h != nil && len(h.Messages) > 0 && inbox[i].LastMessageID == "" {
+						inbox[i].LastMessageID = h.Messages[0].ID
+					}
+				}
+				client.SortDMs(inbox)
 				a.api = a.newClient(data.Session)
 				a.offline = true
 				a.move("guilds")
-				a.notice = "Local copy. Tap Sync to refresh."
+				if data.UnlockOffline {
+					a.notice = "Local copy. Tap Sync to refresh."
+				} else if !data.NoLive {
+					a.live.autoConnect = true
+				} else {
+					a.vault = v
+					a.servers()
+					return
+				}
 			} else if a.returnTo == "remember" {
 				a.vault = v
 				a.startReading()
@@ -305,6 +335,7 @@ func (a *App) forget() {
 	a.full = true
 }
 func (a *App) resetViews() {
+	a.resetLive()
 	a.pics.cancel()
 	a.pics = identityStore{}
 	a.filter = ""
@@ -329,6 +360,7 @@ func (a *App) resetViews() {
 	a.returnTo = ""
 }
 func (a *App) logout() {
+	a.pauseLive()
 	a.work("Signing out…", func() func() {
 		err := a.api.Logout()
 		return func() {
@@ -344,6 +376,8 @@ func (a *App) servers() {
 	// Pre-0.3.2 vaults have no account ID. Bind them on an explicit Sync
 	// while the stored session is still valid, never during offline unlock.
 	bindAccount := a.vault != nil && a.db.AccountID == ""
+	previous := a.db.Servers
+	a.live.guilds = false
 	a.work("Loading servers…", func() func() {
 		var id string
 		if bindAccount {
@@ -353,7 +387,7 @@ func (a *App) servers() {
 				return func() { a.fail(err) }
 			}
 		}
-		rows, err := a.api.Guilds()
+		rows, err := a.api.OrderedGuilds(previous)
 		return func() {
 			if err != nil {
 				a.fail(err)
@@ -364,13 +398,16 @@ func (a *App) servers() {
 				a.db.AccountID = id
 			}
 			a.db.Servers = rows
-			a.index = 0
+			a.index, a.selectedServerPage = 0, 0
 			a.save()
 		}
 	})
 }
 func (a *App) channels() {
 	guild := a.server.ID
+	if guild == "dm" {
+		a.live.dms = false
+	}
 	a.work("Loading channels…", func() func() {
 		rows, err := a.api.Channels(guild)
 		return func() {
@@ -395,6 +432,8 @@ func (a *App) choose(row client.Item) {
 		return
 	}
 	a.searching = false
+	a.live.misses = 0
+	a.live.clearRoom()
 	a.room = row
 	a.page = 0
 	a.archive, a.cursors = nil, nil
@@ -405,6 +444,10 @@ func (a *App) choose(row client.Item) {
 	}
 }
 func (a *App) openServer(row client.Item) {
+	a.live.clearRoom()
+	if a.server.ID != row.ID {
+		a.room = client.Item{}
+	}
 	if a.screen == "guilds" && a.filter == "" {
 		a.selectedServerPage = a.index
 	}
@@ -421,6 +464,9 @@ func (a *App) openServer(row client.Item) {
 func (a *App) load(older, automatic bool) {
 	id := a.room.ID
 	h := a.db.Books[id]
+	if !older {
+		a.live.clearRoom()
+	}
 	before := ""
 	if older && len(h.Messages) > 0 {
 		before = h.Messages[len(h.Messages)-1].ID
@@ -440,8 +486,14 @@ func (a *App) load(older, automatic bool) {
 					a.selected = client.Message{}
 					a.save()
 				}
+				if !older || errors.Is(err, client.ErrDenied) {
+					a.liveReadFailed(err)
+				}
 				a.fail(err)
 				return
+			}
+			if !older {
+				a.live.misses = 0
 			}
 			a.offline = false
 			a.notice = ""
@@ -453,6 +505,9 @@ func (a *App) load(older, automatic bool) {
 			}
 			previous := len(h.Messages)
 			h.update(rows, older)
+			if !older && a.server.ID == "dm" && len(rows) > 0 {
+				client.BumpDM(a.db.Rooms["dm"], id, rows[0].ID)
+			}
 			if older && len(rows) > 0 {
 				a.page = a.pageContaining(h, previous)
 			}
@@ -529,11 +584,9 @@ func (a *App) post() {
 			a.offline = false
 			a.move("messages")
 			h := a.book()
-			h.pages = nil
-			h.Messages = append([]client.Message{m}, h.Messages...)
-			if len(h.Messages) > maxMessages {
-				h.Messages = h.Messages[:maxMessages]
-				h.More = true
+			h.insert(m)
+			if a.server.ID == "dm" {
+				client.BumpDM(a.db.Rooms["dm"], id, m.ID)
 			}
 			a.save()
 		}

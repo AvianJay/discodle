@@ -1,4 +1,4 @@
-# Discodle 0.3.3 · implementation notes
+# Discodle 0.3.4 · implementation notes
 
 ## Runtime
 
@@ -7,14 +7,25 @@ Library scriptlet or optional KUALA menu
   → kpm launch discodle → launch.sh → ARMv7 Go executable
     ├─ X11 events → UI state → 1072 × 1448 grayscale page → changed X rectangles
     ├─ one request at a time → HTTPS discord.com/api/v10
+    ├─ foreground events → WSS gateway.discord.gg → bounded UI queue
     ├─ visible icons only → HTTPS cdn.discordapp.com (no account header)
     ├─ manual preview → HTTPS cdn.discordapp.com/attachments/ (no account header)
     └─ optional encrypted snapshot → /mnt/us/discodle/reading.v1
 ```
 
-`cmd/discodle` selects between X events, request completions and one optional sync timer. There is no frame clock. `internal/display` uses a full-display window with a Kindle Awesome title set before mapping. A primary pointer release counts as a tap. It does not suspend the Kindle UI or grab raw input. An optional short-lived Gateway connection is used only when the user confirms an application action with **Listen for a form**. See [rich rendering](renderer.md) and [input](ime.md). The app scales the logical page and tap coordinates together if the X geometry differs. Portrait is the target; no live rotation support.
+`cmd/discodle` selects between X events, request completions, Gateway events and one-shot timers. There is no frame clock. `internal/display` uses a full-display window with a Kindle Awesome title set before mapping. A primary pointer release counts as a tap. It does not suspend the Kindle UI or grab raw input. **Listen for a form** still uses a separate, short-lived connection for the explicitly confirmed interaction. See [rich rendering](renderer.md) and [input](ime.md). The app scales the logical page and tap coordinates together if the X geometry differs. Portrait is the target; no live rotation support.
 
-`internal/ui` keeps a single foreground state. [Sign-in](authentication.md) uses a password, optional MFA and an account check before the choice to persist; unlock starts at the cached list without a request. Server → channel → page → post exposes the full text, reactions, reply and optional preview. Compose is an append/backspace editor. There is no animation or scroll physics. Only the event loop applies completed requests. While an operation is outstanding the reader still handles visibility, exposure and window close, but ignores action taps to prevent duplicate writes. A slow connection can therefore delay further input.
+`internal/ui` keeps a single foreground state. [Sign-in](authentication.md) uses a password, optional MFA and an account check before the choice to persist; unlock opens the cached list first, then connects unless disabled. Server → channel → page → post exposes the full text, reactions, reply and optional preview. Compose is an append/backspace editor. There is no animation or scroll physics. Only the event loop applies completed requests. While a REST operation is outstanding the reader still handles visibility, exposure and window close, but ignores action taps to prevent duplicate writes. A slow connection can therefore delay further input.
+
+### Directory order and live events
+
+Membership order is not sidebar order. After loading memberships, Discodle reads [preloaded settings](https://docs.discord.food/resources/user-settings-proto#guild-folders-structure), skips unrelated protobuf fields, and flattens folders in display order. Unknown members of a folder are ignored. New memberships appear before ordered groups. If layout retrieval fails, cached positions are used only for current memberships. Both the icon rail and the server list use the same order. No remote settings are written.
+
+DMs are sorted by last-message snowflake as an unsigned integer, falling back to conversation creation ID. The foreground socket projects [private channel favorites](https://docs.discord.food/resources/user-settings#channel-override-flags) when supplied, not the Favorites pseudo-guild. The optional alphabetical views sort copies. Messages for other DMs move entries without downloading their history. Server messages outside the watched channel are discarded.
+
+The [Gateway protocol](https://docs.discord.com/developers/events/gateway) provides HELLO, heartbeat acknowledgements and sequence-based resume. User-specific events and guild subscriptions follow [observed user protocol behavior](https://docs.discord.food/gateway/gateway-events), not an approved OAuth scope. The reader uses the same Discodle identity as sign-in. Closing, hiding or changing accounts cancels the foreground socket. Short-lived failures have four bounded retries with backoff and jitter. An 8 MiB frame cap protects the reader; very large READY payloads or a blocked Gateway can prevent live updates.
+
+The queue holds eight events. Small, complete active-room posts (up to 32 KiB on the wire) merge into the latest page by ID without duplicating outgoing messages. A short batching window reduces redraws. The UI fetches the latest REST window after subscription gaps, queue overflow, reconnects, edits, deletes, reactions and incomplete events. It defers reconciliation while reading older pages or composing, and stops after access denial. Local changes from pushes are saved together after ten seconds or on hide/exit. Only the selected history and preferences enter the encrypted library, never the Gateway resume session or raw packets.
 
 ### Network and cache
 
@@ -34,6 +45,7 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 
 ## Verification record
 
+- 0.3.4: local WebSocket tests cover HELLO/identify, guild subscription, active-room and DM dispatch, heartbeat sequence, resume, queue limits, reconnect and cancellation. UI tests cover unlock with and without auto-connection, folder and favorite ordering, burst coalescing, older pages, drafts, throttling, revocation and HTTPS fallback. Native race checks and emulated ARM client/UI tests passed. Live 0.3.4 behavior still needs a device check.
 - For 0.3.3, the HTTP contract tests check Discodle's three public identity fields throughout anonymous login and exclude the sign-in header from authenticated and media requests. Keypad tests cover extra taps, intentional repeats, fresh entry after rejection and separate TOTP, backup and SMS labels.
 - For 0.3.2, the native and emulated ARM tests exercised masked keypad taps, retry with leading zeroes, method selection, SMS request gating, backup codes, expired tickets, required actions, profile verification, encrypted restart and account isolation. These use synthetic HTTP responses, not a live Discord account. See [physical checks](authentication.md).
 - `go vet ./...`, `go test ./...` and native `go test -race -count=1 ./...` passed. Local HTTP contract tests cover direct sign-in, authenticator challenge, unsupported challenges, guilds, DMs, history, replies, reactions, throttling, failure handling and preview restrictions. No outbound account requests are needed.

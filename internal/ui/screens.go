@@ -31,6 +31,10 @@ func (a *App) Render() *image.Gray {
 		a.compose()
 	case "settings":
 		a.settings()
+	case "connection":
+		a.connectionSettings()
+	case "lists":
+		a.listSettings()
 	case "remove":
 		a.remove()
 	case "actions", "poll", "modal", "modalEdit", "link":
@@ -79,7 +83,7 @@ func (a *App) chatHeader(back func()) {
 	}
 	a.label(227, 111, 27, a.fit(sub, 27, 602), secondary)
 	if a.screen == "messages" {
-		a.tool("sync", 895, 73, 45, func() { a.load(false, false) })
+		a.tool("sync", 895, 73, 45, func() { a.live.stopped = false; a.load(false, false) })
 		a.tool("settings", 1005, 73, 48, a.options)
 	}
 	a.fill(0, 145, Width, 2, light)
@@ -127,48 +131,6 @@ func (a *App) settingRow(y int, name, caption, symbol string, run func()) {
 	a.icon("forward", 990, y+60, 40, secondary)
 	a.hit(32, y-14, 1008, 141, run)
 }
-func (a *App) settings() {
-	a.top("Settings", "power", func() { a.move(a.returnTo) }, a.leave)
-	a.label(margin, 231, -27, "SYNC INTERVAL", secondary)
-	for i, v := range []int{0, 1, 5, 15, 30} {
-		s := fmt.Sprintf("%d min", v)
-		if v == 0 {
-			s = "Manual"
-		}
-		a.pill(margin+200*i, 273, 186, 88, s, a.db.Minutes == v, func() { a.db.Minutes = v; a.save() })
-	}
-	a.label(margin, 424, 29, "Only on the newest page while the app is visible.", secondary)
-	a.fill(margin, 492, space, 2, light)
-	a.label(margin, 564, -27, "ON THIS KINDLE", secondary)
-	offline := "Use illustrated avatars and save data"
-	if a.db.HideIcons {
-		offline = "Download visible avatars and server icons"
-	}
-	title := "Profile pictures on"
-	if a.db.HideIcons {
-		title = "Profile pictures off"
-	}
-	a.settingRow(616, title, offline, "image", func() { a.db.HideIcons = !a.db.HideIcons; a.save() })
-	if a.vault == nil {
-		a.settingRow(776, "Save offline", "Encrypt this session and its messages.", "lock", func() { a.move("save") })
-	} else {
-		a.settingRow(776, "Clear cached messages", "Keep the encrypted session on this device.", "trash", func() {
-			a.db.Books = map[string]*history{}
-			a.db.Recent = nil
-			a.archive, a.cursors = nil, nil
-			a.selected = client.Message{}
-			if a.returnTo == "messages" {
-				a.returnTo = "channels"
-			}
-			a.notice = "Cached messages cleared."
-			a.save()
-		})
-	}
-	a.settingRow(936, "Refresh display", "Clear lingering marks with a full refresh.", "sync", func() { a.full = true })
-	a.fill(margin, 1100, space, 2, light)
-	a.settingRow(1142, "Sign out", "Manage this session and local data.", "power", func() { a.move("remove") })
-	a.noticeAt(536, 1354, space)
-}
 func (a *App) remove() {
 	a.top("Remove session", "", func() {
 		if a.returnTo == "unlock" {
@@ -203,7 +165,7 @@ func (a *App) rail() {
 	a.icon("chat", 71, 79, 52, white)
 	a.hit(0, 12, railWidth, 130, func() { a.openServer(dmHome) })
 	a.fill(34, 155, 74, 3, line)
-	servers := a.db.Servers
+	servers := displayOrder(a.db.Servers, a.db.AlphaGuilds)
 	offset := a.index * 8
 	if a.screen != "guilds" || a.filter != "" {
 		offset = 0
@@ -249,10 +211,11 @@ func (a *App) directory() {
 	placeholder := "Find a channel"
 	if guilds {
 		title = "Servers"
-		list = a.db.Servers
+		list = displayOrder(a.db.Servers, a.db.AlphaGuilds)
 		sync = a.servers
 		placeholder = "Find a server"
 	} else if dm {
+		list = a.inboxOrder(list)
 		placeholder = "Find a conversation"
 	}
 	a.rail()
@@ -264,7 +227,7 @@ func (a *App) directory() {
 		a.tile(a.server, 175, 44, 74, false)
 	}
 	a.text(270, 99, -46, a.fit(title, -46, 552))
-	a.tool("sync", 887, 81, 44, sync)
+	a.tool("sync", 887, 81, 44, func() { a.live.stopped = false; sync() })
 	if guilds {
 		a.tool("power", 1006, 81, 44, a.leave)
 	} else {
@@ -413,13 +376,17 @@ func (a *App) directory() {
 			a.tile(row, 220-d/2, cy-d/2, d, dm)
 			baseline := cy + 12
 			nameWidth := 687
-			if dm {
+			if dm && !a.db.HidePreviews {
 				if h := a.db.Books[row.ID]; h != nil && len(h.Messages) > 0 {
 					m := h.Messages[0]
 					baseline = cy - 8
 					nameWidth = 530
-					a.label(290, cy+39, 29, a.fit(messageText(m), 29, 716), secondary)
-					a.label(933, cy-9, 25, m.Timestamp.Local().Format("15:04"), secondary)
+					if !a.offline && newerID(row.LastMessageID, m.ID) {
+						a.label(290, cy+39, 29, "New activity", secondary)
+					} else {
+						a.label(290, cy+39, 29, a.fit(messageText(m), 29, 716), secondary)
+						a.label(933, cy-9, 25, m.Timestamp.Local().Format("15:04"), secondary)
+					}
 				}
 			}
 			a.text(290, baseline, -35, a.fit(row.Name, -35, nameWidth))
@@ -456,7 +423,9 @@ func (a *App) directory() {
 	}
 	a.fill(x, 1312, w, 2, light)
 	info := fmt.Sprintf("%d / %d", a.index+1, len(starts)-1)
-	if a.offline {
+	if a.db.Session != "" {
+		info = a.liveStatus() + "   ·   " + info
+	} else if a.offline {
 		info = "Offline   ·   " + info
 	}
 	if a.feedback() != "" {
