@@ -1,8 +1,8 @@
-# Discodle 0.3.4 · Paperwhite 4
+# Discodle 0.3.5 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
 
-**Prototype status:** A user confirmed successful sign-in on a physical Kindle with 0.3.3. The new 0.3.4 directory and Gateway behavior has been tested using synthetic data, a local WebSocket server and ARM emulation, not a live account. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. Public Gateway upgrade and HELLO were verified from that reader without signing in. The authenticated 0.3.5 WebSocket still needs an on-device check. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -45,7 +45,7 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 ## Live updates and ordering
 
 - **Live** at the bottom of the chat indicates a foreground Discord Gateway WebSocket. New posts are grouped for 0.7 seconds by default to reduce E-Ink redraws. For edits, reactions, missed events and larger posts, the reader refreshes the current message window. While you read older pages or type, it holds your position. Tap **New activity** to jump to the newest page.
-- **Settings → Connection & updates** controls Live updates, Connect after unlock, Fast (0.3 s), Balanced (0.7 s) or Quiet (3 s) grouping and optional fallback polling. These delays are display batching targets, not delivery guarantees. **Live unavailable** means the connection stopped; check Wi-Fi and tap Sync to try again. Turn off both live and automatic unlock for manual, offline-first use.
+- **Settings → Connection & updates** controls Live updates, Connect after unlock, Fast (0.3 s), Balanced (0.7 s) or Quiet (3 s) grouping and fallback polling. These delays are display batching targets, not delivery guarantees. If Live cannot connect, the screen shows a short diagnostic, e.g. `READY size` or `WS 4004`. The circular arrow in Connection & updates retries the socket. `REST history` means the latest chat window needs a manual sync. Report only the short label, not a screenshot, log, or session material.
 - **Settings → Servers & DMs** controls local sorting and cached DM previews. By default the server rail and directory follow your Discord layout, including the order within each folder. Folders are flattened, not rendered as expandable groups. If settings are unavailable the reader keeps the previous order for current memberships. Tap Sync on the server list to reload it.
 - Direct and group messages share one newest-activity list. When Discord supplies DM favorites, they come first. Requests and spam stay at the end. Tap the speech bubbles to return to the top. The optional A–Z views never modify your account.
 
@@ -67,7 +67,7 @@ An expired session prompts for sign-in without deleting the encrypted copy. Veri
 
 Unlock starts locally and connects automatically by default, including after upgrading a saved session. If you prefer to stay offline, turn off **Connect after unlock**. Read previously fetched pages in up to eight conversations, up to 80 recent messages each. Tap **Sync** to reconnect. Uncached entries, older history outside the window, previews and writing require the network. Cached content may be stale. **Clear cached messages** keeps the session.
 
-The foreground socket and heartbeats use more power than manual reading. Hiding or exiting the app disconnects it. Without a live connection you can use manual refresh or 1, 5, 15 or 30 minute polling on the newest page while online. The app does not enable Wi-Fi or override sleep. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
+The foreground socket and heartbeats use more power than manual reading. Hiding or exiting the app disconnects it. With Live enabled, **Polling · 15s** means REST is keeping the newest visible chat page current while WebSocket delivery is unavailable. Polling stops once Live connects. This replaces the old default of no fallback in live mode. Choose Manual or 1, 5, 15 or 30 minutes to save power. With Live disabled, manual refresh is still the default. The app does not enable Wi-Fi or override sleep. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
 
 Visible server and profile pictures load anonymously from Discord's CDN as small grayscale images. **Settings → Profile pictures** disables these downloads. The in-memory artwork cache disappears on exit. Missing images use locally illustrated avatars or server initials.
 

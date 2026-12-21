@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math/rand/v2"
+	"net"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,12 +25,14 @@ type Live struct {
 	changed chan struct{}
 	mu      sync.Mutex
 	target  watchTarget
+	reason  string // worker-only, local diagnostic labels, never remote text
 }
 
 // Only a small, complete post in the selected conversation can carry content.
 // Other events are invalidation hints for the UI's rate-limited refresh path.
 type LiveEvent struct {
 	Kind, GuildID, ChannelID, MessageID string
+	Reason                              string
 	FavoriteDMs                         []string // nil = unknown; empty = none
 	NewMessage                          *Message
 }
@@ -37,24 +42,40 @@ type watchTarget struct{ guild, channel string }
 // StartLive takes the credential snapshot synchronously on the UI thread.
 // Call Close when hiding the window, signing out or changing accounts.
 func (c *Client) StartLive() *Live {
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	return startLive(c.token, func(ctx context.Context, url string) (*websocket.Conn, bool) {
-		conn, response, err := dialer.DialContext(ctx, url, nil)
-		if err == nil {
-			return conn, false
-		}
-		if response != nil {
-			if response.Body != nil {
-				response.Body.Close()
-			}
-			return nil, response.StatusCode < 500
-		}
-		return nil, false
-	})
+	return startLive(c.token, dialGateway)
 }
 
-type liveDial func(context.Context, string) (connection *websocket.Conn, terminal bool)
+// Only the public product identity is sent during the upgrade. Login
+// credentials are sent separately, inside the verified TLS connection.
+func dialGateway(ctx context.Context, url string) (*websocket.Conn, bool, string) {
+	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	conn, response, err := dialer.DialContext(ctx, url, http.Header{"User-Agent": {userAgent}})
+	if err == nil {
+		return conn, false, ""
+	}
+	if response != nil {
+		if response.Body != nil {
+			response.Body.Close()
+		}
+		return nil, response.StatusCode < 500, "HTTP " + strconv.Itoa(response.StatusCode)
+	}
+	var cert *tls.CertificateVerificationError
+	var dns *net.DNSError
+	var network net.Error
+	switch {
+	case errors.As(err, &cert):
+		return nil, true, "TLS certificate"
+	case errors.As(err, &dns):
+		return nil, false, "DNS"
+	case errors.As(err, &network) && network.Timeout():
+		return nil, false, "Dial timeout"
+	default:
+		return nil, false, "Network"
+	}
+}
+
+type liveDial func(context.Context, string) (connection *websocket.Conn, terminal bool, reason string)
 
 func startLive(token string, dial liveDial) *Live {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -152,9 +173,11 @@ const (
 func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 	defer close(l.events)
 	var session liveSession
+	l.reason = "No session"
 	for attempt := 0; safeSession(token) && ctx.Err() == nil; attempt++ {
 		start := time.Now()
-		conn, terminal := dial(ctx, gatewayAddress(session.resumeURL))
+		conn, terminal, reason := dial(ctx, gatewayAddress(session.resumeURL))
+		l.reason = reason
 		if terminal {
 			break
 		}
@@ -174,7 +197,7 @@ func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 		if attempt >= 4 {
 			break
 		}
-		l.status(LiveEvent{Kind: "DISCONNECTED"})
+		l.status(LiveEvent{Kind: "DISCONNECTED", Reason: l.reason})
 		wait := (5 * time.Second << attempt) + rand.N(2*time.Second)
 		select {
 		case <-time.After(wait):
@@ -183,13 +206,13 @@ func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 		}
 	}
 	if ctx.Err() == nil {
-		l.status(LiveEvent{Kind: "STOPPED"})
+		l.status(LiveEvent{Kind: "STOPPED", Reason: l.reason})
 	}
 }
 
 type liveFrame struct {
 	Op  int
-	S   int64
+	S   *int64 // zero is valid; missing/null is not a dispatch sequence
 	T   string
 	D   liveData
 	err error
@@ -351,6 +374,9 @@ func (l *Live) dispatch(kind string, d liveData) {
 }
 
 func liveReadFailure(err error) liveResult {
+	if errors.Is(err, errLiveCompression) || errors.Is(err, errLiveFrame) {
+		return stopLive
+	}
 	switch {
 	case websocket.IsCloseError(err, 4007, 4009):
 		return resetLive // Invalid sequence or expired Gateway session.
@@ -359,6 +385,23 @@ func liveReadFailure(err error) liveResult {
 		return stopLive
 	}
 	return reconnectLive
+}
+
+func wireReason(err error, stage string) string {
+	var closeErr *websocket.CloseError
+	switch {
+	case errors.As(err, &closeErr):
+		// A close reason string may contain identifying or sensitive material.
+		return stage + " " + strconv.Itoa(closeErr.Code)
+	case errors.Is(err, websocket.ErrReadLimit):
+		return stage + " size"
+	case errors.Is(err, errLiveCompression):
+		return stage + " zlib"
+	case errors.Is(err, errLiveFrame):
+		return stage + " JSON"
+	default:
+		return stage + " network"
+	}
 }
 
 // One reader, one writer. On return, closing the socket interrupts an idle
@@ -371,7 +414,7 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	go func() {
 		for {
 			f := liveFrame{Op: -1}
-			f.err = conn.ReadJSON(&f)
+			f.err = readLiveFrame(conn, &f)
 			select {
 			case <-done:
 				return
@@ -384,15 +427,20 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	}()
 	send := func(op int, data any) bool {
 		conn.SetWriteDeadline(time.Now().Add(6 * time.Second))
-		return ctx.Err() == nil && conn.WriteJSON(map[string]any{"op": op, "d": data}) == nil
+		if ctx.Err() != nil || conn.WriteJSON(map[string]any{"op": op, "d": data}) != nil {
+			l.reason = "Write " + strconv.Itoa(op)
+			return false
+		}
+		return true
 	}
 	var interval time.Duration
 	var beat, subscribe <-chan time.Time
 	timeout := time.After(12 * time.Second)
+	stage := "HELLO"
 	ready, pending := false, false
 	heartbeat := func() bool {
 		var seq any
-		if s.seq > 0 {
+		if s.id != "" {
 			seq = s.seq
 		}
 		pending = true
@@ -404,8 +452,10 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 		case <-ctx.Done():
 			return stopLive
 		case <-timeout:
+			l.reason = stage + " timeout"
 			return reconnectLive
 		case <-beat:
+			l.reason = "Heartbeat ACK"
 			if pending || !heartbeat() {
 				return reconnectLive
 			}
@@ -431,56 +481,71 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 			}
 		case f := <-frames:
 			if f.err != nil {
+				l.reason = wireReason(f.err, stage)
 				return liveReadFailure(f.err)
 			}
 			switch f.Op {
 			case 10: // HELLO
 				if interval != 0 || f.D.Interval < 5000 || f.D.Interval > 300000 {
+					l.reason = "HELLO interval"
 					return stopLive
 				}
 				interval = time.Duration(f.D.Interval) * time.Millisecond
 				beat = time.After(rand.N(interval))
-				timeout = time.After(35 * time.Second)
+				timeout = time.After(55 * time.Second)
+				stage = "READY"
 				if s.id != "" {
+					stage = "Resume"
 					if !send(6, map[string]any{"token": token, "session_id": s.id, "seq": s.seq}) {
 						return reconnectLive
 					}
 				} else {
-					// Lazy notes, fewer presence events, proto settings, passive
-					// updates for unsubscribed guilds. No token refresh opt-in.
-					const capabilities = 1<<0 | 1<<1 | 1<<9 | 1<<11
+					// Deduplicate users (bit 4) and split READY (bit 5) to
+					// avoid downloading the entire member graph up front.
+					// compress is per payload, not transport zlib-stream.
+					const capabilities = 1<<0 | 1<<1 | 1<<4 | 1<<5 | 1<<9 | 1<<11
 					if !send(2, map[string]any{"token": token, "properties": json.RawMessage(clientIdentity),
-						"compress": false, "large_threshold": 25, "capabilities": capabilities}) {
+						"compress": true, "large_threshold": 25, "capabilities": capabilities}) {
 						return reconnectLive
 					}
 				}
 			case 1:
+				l.reason = "Heartbeat"
 				if interval == 0 || !heartbeat() {
 					return reconnectLive
 				}
 			case 11:
 				pending = false
 			case 7:
+				l.reason = "Reconnect"
 				return reconnectLive
 			case 9:
+				l.reason = "Invalid session"
 				if f.D.resumable && s.id != "" {
 					return reconnectLive
 				}
 				return resetLive
 			case 0:
 				if interval == 0 {
+					l.reason = "Missing HELLO"
 					return stopLive
 				}
 				if f.T == "READY" {
-					if !safeSession(f.D.Session) || f.S < 1 {
+					if !safeSession(f.D.Session) {
+						l.reason = "READY session"
 						return stopLive
 					}
-					*s = liveSession{id: f.D.Session, resumeURL: f.D.ResumeURL, subscribed: make(map[string]bool)}
+					if f.S == nil || *f.S < 0 {
+						l.reason = "READY sequence"
+						return stopLive
+					}
+					*s = liveSession{id: f.D.Session, seq: *f.S, resumeURL: f.D.ResumeURL, subscribed: make(map[string]bool)}
 				}
-				if f.S > s.seq {
-					s.seq = f.S
+				if f.S != nil && *f.S > s.seq {
+					s.seq = *f.S
 				}
 				if f.T == "READY" || f.T == "RESUMED" && s.id != "" {
+					stage = "WS"
 					ready, timeout = true, nil
 					subscribe = time.After(0)
 					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings})

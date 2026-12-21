@@ -99,7 +99,7 @@ const testReady = `{"op":0,"s":1,"t":"READY","d":{"session_id":"loopback","resum
 
 func TestLiveForegroundSocket(t *testing.T) {
 	client, server := loopbackGateway(t)
-	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool) { return client, false })
+	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return client, false, "" })
 	defer l.Close()
 	l.Watch("14", "55")
 	sendFrame(t, server, testHello)
@@ -107,9 +107,11 @@ func TestLiveForegroundSocket(t *testing.T) {
 		Properties map[string]string
 		Threshold  int `json:"large_threshold"`
 		Flags      int `json:"capabilities"`
+		Compress   bool
 	}
 	if json.Unmarshal(expectOp(t, server, 2), &identify) != nil || identify.Properties["browser"] != "Discodle" ||
-		identify.Flags&(1<<9) == 0 || identify.Flags&(1<<8) != 0 || identify.Threshold != 25 {
+		identify.Flags&(1<<9) == 0 || identify.Flags&(1<<8) != 0 || identify.Threshold != 25 ||
+		!identify.Compress || identify.Flags&(1<<4|1<<5) != (1<<4|1<<5) {
 		t.Fatal("unexpected identify metadata")
 	}
 	ready := strings.TrimSuffix(testReady, "}}") + `,"user_guild_settings":[{"guild_id":null,"channel_overrides":[{"channel_id":"75","flags":2048}]}]}}`
@@ -224,8 +226,10 @@ func TestLiveCloseAndBackoff(t *testing.T) {
 	l := New("").StartLive()
 	expectLive(t, l, "STOPPED")
 	expectStopped(t, l)
-	l = startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool) { return nil, false })
-	expectLive(t, l, "DISCONNECTED")
+	l = startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return nil, false, "DNS" })
+	if expectLive(t, l, "DISCONNECTED").Reason != "DNS" {
+		t.Fatal("lost safe connection diagnostic")
+	}
 	l.Close()
 	expectStopped(t, l)
 	for _, code := range []int{4004, 4008, 4013, 4014} {
@@ -241,6 +245,48 @@ func TestLiveCloseAndBackoff(t *testing.T) {
 		if gatewayAddress(bad) != gatewayAddress("") {
 			t.Fatal("unexpected resume address accepted")
 		}
+	}
+}
+
+func TestLiveZeroSequenceAndLargeReady(t *testing.T) {
+	c, server := loopbackGateway(t)
+	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+	defer l.Close()
+	sendFrame(t, server, testHello)
+	expectOp(t, server, 2)
+	// Sequence 0 is a valid dispatch, including when users, guilds and
+	// settings arrive split across several large, mixed-format frames.
+	body := compressedPacket(t, strings.Replace(testReady, `"s":1`, `"s":0`, 1), (8<<20)+512)
+	if server.WriteMessage(websocket.BinaryMessage, body) != nil {
+		t.Fatal("could not write large READY")
+	}
+	expectLive(t, l, "CONNECTED")
+	sendFrame(t, server, `{"op":1,"d":null}`)
+	if string(expectOp(t, server, 1)) != "0" && string(expectOp(t, server, 1)) != "0" {
+		t.Fatal("heartbeat lost initial zero sequence")
+	}
+	sendFrame(t, server, `{"op":0,"s":1,"t":"READY_SUPPLEMENTAL","d":{}}`)
+	sendFrame(t, server, `{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"80","channel_id":"40"}}`)
+	if expectLive(t, l, "MESSAGE_CREATE").MessageID != "80" {
+		t.Fatal("did not accept dispatch after split READY")
+	}
+}
+
+func TestLiveDiagnostics(t *testing.T) {
+	for _, seq := range []string{"null", "-1"} {
+		c, server := loopbackGateway(t)
+		l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+		sendFrame(t, server, testHello)
+		expectOp(t, server, 2)
+		sendFrame(t, server, strings.Replace(testReady, `"s":1`, `"s":`+seq, 1))
+		if expectLive(t, l, "STOPPED").Reason != "READY sequence" {
+			t.Fatal("invalid or missing sequence accepted")
+		}
+		expectStopped(t, l)
+	}
+	if wireReason(&websocket.CloseError{Code: 4004, Text: "untrusted"}, "READY") != "READY 4004" ||
+		wireReason(websocket.ErrReadLimit, "READY") != "READY size" || wireReason(errLiveCompression, "WS") != "WS zlib" {
+		t.Fatal("unexpected socket diagnostic")
 	}
 }
 

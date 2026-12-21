@@ -25,6 +25,8 @@ type liveState struct {
 	watchGuild, watchRoom                    string
 	nextDial, nextPull                       time.Time
 	wake, saveDue                            <-chan time.Time
+	reason                                   string
+	readPaused                               bool
 
 	// Keep bursts bounded, and hold at most the active room's message data.
 	guilds, dms, refresh bool
@@ -48,8 +50,12 @@ func (a *App) liveStatus() string {
 			return "Polling"
 		}
 		return "Manual"
+	case a.live.readPaused:
+		return "Sync needed"
 	case a.live.connected:
 		return "Live"
+	case a.live.stopped && !a.offline && a.pollPeriod() > 0:
+		return "Polling · " + a.pollPeriod().String()
 	case a.live.stopped:
 		return "Live unavailable"
 	case a.live.stream != nil || a.live.autoConnect:
@@ -64,12 +70,39 @@ func (a *App) liveStatus() string {
 	}
 }
 
+// In live mode a missing socket shouldn't mean a frozen conversation.
+// Negative minutes explicitly opt out; zero is the old default value.
+func (a *App) pollPeriod() time.Duration {
+	if a.db.Minutes > 0 {
+		return time.Duration(a.db.Minutes) * time.Minute
+	}
+	if a.db.Minutes == 0 && !a.db.NoLive && (a.live.stream != nil || a.live.stopped || a.db.Session != "") {
+		return 15 * time.Second
+	}
+	return 0
+}
+
+func (a *App) reconnect() {
+	if a.db.NoLive || a.live.connected {
+		return
+	}
+	a.pauseLive()
+	a.live.stopped = false
+	a.live.autoConnect = true
+	a.live.reason = ""
+}
+
 func (a *App) setLiveEnabled(on bool) {
 	a.db.NoLive = !on
 	if !on {
 		a.pauseLive()
+		if a.db.Minutes < 0 {
+			a.db.Minutes = 0
+		}
 	}
 	a.live.autoConnect, a.live.stopped = on, false
+	a.live.reason = ""
+	a.live.readPaused = false
 	a.save()
 }
 
@@ -149,6 +182,28 @@ func (a *App) catchUpLive() {
 	}
 }
 
+// Try one ordinary GET while the socket retries, not another login. Preserve
+// the offline copy when the user is typing, searching or away from the top.
+func (a *App) fallbackRead() bool {
+	s := &a.live
+	if !s.autoConnect || !a.offline || a.busy != "" || a.hidden || a.reauth || a.db.NoLive {
+		return false
+	}
+	switch {
+	case a.listAtTop("guilds"):
+		a.servers()
+	case a.listAtTop("dm"):
+		a.channels()
+	case a.latest():
+		a.load(false, true)
+	default:
+		return false
+	}
+	s.autoConnect = false
+	s.wake = nil
+	return true
+}
+
 // Return true only for a visible status change. Normal dispatches wait for a
 // single coalesced redraw; heartbeats and unrelated traffic never paint.
 func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
@@ -159,19 +214,11 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 	if !ok || e.Kind == "STOPPED" {
 		a.pauseLive()
 		s.stopped = true
-		if s.autoConnect && a.offline && a.busy == "" {
-			// HTTPS can work on networks where the WebSocket cannot. Try
-			// exactly one ordinary read; never repeat login or a user action.
-			s.autoConnect = false
-			switch {
-			case a.listAtTop("guilds"):
-				a.servers()
-			case a.listAtTop("dm"):
-				a.channels()
-			case a.latest():
-				a.load(false, true)
-			}
+		s.reason = e.Reason
+		if s.reason == "" {
+			s.reason = "WS closed"
 		}
+		a.fallbackRead()
 		return true
 	}
 	if e.FavoriteDMs != nil && (e.Kind == "CONNECTED" || e.Kind == "USER_GUILD_SETTINGS_UPDATE") {
@@ -192,6 +239,7 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 	}
 	switch e.Kind {
 	case "CONNECTED":
+		s.reason, s.wake = "", nil
 		if a.offline || s.catchUp {
 			a.catchUpLive()
 		} else if a.screen == "messages" {
@@ -202,6 +250,8 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		return true
 	case "DISCONNECTED":
 		s.connected, s.catchUp = false, true
+		s.reason = e.Reason
+		a.fallbackRead()
 		return true
 	case "RESYNC":
 		a.catchUpLive()
@@ -249,7 +299,7 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 			(e.GuildID != "" && e.GuildID != a.server.ID) {
 			return false
 		}
-		if s.refresh {
+		if s.refresh || s.readPaused {
 			return false
 		}
 		h := a.db.Books[a.room.ID]
@@ -276,9 +326,14 @@ func (a *App) liveReadFailed(err error) {
 	if s.stream == nil || errors.Is(err, client.ErrExpired) {
 		return
 	}
+	if errors.Is(err, client.ErrDenied) || errors.Is(err, client.ErrChallenge) || errors.Is(err, client.ErrStepUp) {
+		a.pauseLive()
+		s.stopped = true
+		s.reason = "REST denied"
+		return
+	}
 	until := a.api.RetryAt()
-	if s.misses < 2 && !errors.Is(err, client.ErrDenied) && !errors.Is(err, client.ErrChallenge) &&
-		!errors.Is(err, client.ErrStepUp) && (errors.Is(err, client.ErrOffline) || time.Now().Before(until)) {
+	if s.misses < 2 && (errors.Is(err, client.ErrOffline) || time.Now().Before(until) || errors.Is(err, client.ErrService)) {
 		s.nextPull = time.Now().Add(5 * time.Second << s.misses)
 		if until.After(s.nextPull) {
 			s.nextPull = until
@@ -287,8 +342,11 @@ func (a *App) liveReadFailed(err error) {
 		s.refresh = true
 		return
 	}
-	a.pauseLive()
-	s.stopped = true
+	// A failed REST reconciliation is not a Gateway disconnect. Leave DM
+	// ordering and the connection intact until another successful history read.
+	s.readPaused = true
+	s.reason = "REST history"
+	s.clearRoom()
 }
 
 func (a *App) listAtTop(key string) bool {
@@ -312,6 +370,10 @@ func (a *App) LiveWake() <-chan time.Time {
 	s := &a.live
 	if a.busy != "" || a.hidden || a.db.NoLive {
 		return nil
+	}
+	if s.wake == nil && !s.connected && (s.stream != nil || s.stopped) && s.autoConnect && a.offline &&
+		(a.listAtTop("guilds") || a.listAtTop("dm") || a.latest()) {
+		s.wake = time.After(8 * time.Second)
 	}
 	if s.wake == nil && s.connected {
 		wait := 700 * time.Millisecond
@@ -348,8 +410,11 @@ func (a *App) planLiveSave() {
 func (a *App) FlushLive() bool {
 	s := &a.live
 	s.wake = nil
-	if !s.connected || a.hidden || a.busy != "" || a.db.NoLive {
+	if a.hidden || a.busy != "" || a.db.NoLive {
 		return false
+	}
+	if !s.connected {
+		return (s.stream != nil || s.stopped) && a.fallbackRead()
 	}
 	changed, repaint := false, false
 	for channel, id := range s.bumps {

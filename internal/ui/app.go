@@ -181,10 +181,10 @@ func (a *App) Hide(hide bool) {
 	}
 }
 func (a *App) Interval() time.Duration {
-	if a.hidden || a.busy != "" || a.screen != "messages" || a.page != 0 || a.archive != nil || a.offline || a.db.Minutes <= 0 || a.live.connected {
+	if a.hidden || a.busy != "" || a.screen != "messages" || a.page != 0 || a.archive != nil || a.offline || a.live.connected {
 		return 0
 	}
-	return time.Duration(a.db.Minutes) * time.Minute
+	return a.pollPeriod()
 }
 func (a *App) Tick() {
 	if a.Interval() > 0 {
@@ -433,6 +433,10 @@ func (a *App) choose(row client.Item) {
 	}
 	a.searching = false
 	a.live.misses = 0
+	a.live.readPaused = false
+	if a.live.reason == "REST history" {
+		a.live.reason = ""
+	}
 	a.live.clearRoom()
 	a.room = row
 	a.page = 0
@@ -494,6 +498,10 @@ func (a *App) load(older, automatic bool) {
 			}
 			if !older {
 				a.live.misses = 0
+				a.live.readPaused = false
+				if a.live.reason == "REST history" {
+					a.live.reason = ""
+				}
 			}
 			a.offline = false
 			a.notice = ""

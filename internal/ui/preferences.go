@@ -89,8 +89,16 @@ func (a *App) updateChoices(y int, current *int, options ...updateChoice) {
 }
 
 func (a *App) connectionSettings() {
-	a.top("Connection & updates", "", func() { a.move("settings") }, nil)
-	a.label(margin, 220, -29, a.fit(a.liveStatus(), -29, space), secondary)
+	var retry func()
+	if !a.db.NoLive && !a.live.connected && (a.live.stopped || a.live.catchUp || a.offline) {
+		retry = a.reconnect
+	}
+	a.top("Connection & updates", "sync", func() { a.move("settings") }, retry)
+	status := a.liveStatus()
+	if !a.db.NoLive && a.live.reason != "" {
+		status += "   ·   " + a.live.reason
+	}
+	a.label(margin, 220, -29, a.fit(status, -29, space), secondary)
 	a.settingSwitch(267, "Live updates", "Receive messages while Discodle is open.", "bolt", !a.db.NoLive, func() {
 		a.setLiveEnabled(a.db.NoLive)
 	})
@@ -104,10 +112,17 @@ func (a *App) connectionSettings() {
 	a.updateChoices(797, &a.db.BatchMS,
 		updateChoice{"Fast · 0.3 s", 300}, updateChoice{"Balanced · 0.7 s", 0}, updateChoice{"Quiet · 3 s", 3000})
 	a.text(margin, 1020, -37, "Sync without live updates")
-	a.label(margin, 1076, 30, "On the newest page when live updates are off or disconnected.", secondary)
-	a.updateChoices(1123, &a.db.Minutes,
-		updateChoice{"Manual", 0}, updateChoice{"1 min", 1}, updateChoice{"5 min", 5},
-		updateChoice{"15 min", 15}, updateChoice{"30 min", 30})
+	if a.db.NoLive {
+		a.label(margin, 1076, 30, "Only on the newest page while Discodle is visible.", secondary)
+		a.updateChoices(1123, &a.db.Minutes,
+			updateChoice{"Manual", 0}, updateChoice{"1 min", 1}, updateChoice{"5 min", 5},
+			updateChoice{"15 min", 15}, updateChoice{"30 min", 30})
+	} else {
+		a.label(margin, 1076, 30, "Only if Live disconnects, on the newest chat page.", secondary)
+		a.updateChoices(1123, &a.db.Minutes, updateChoice{"15 sec", 0},
+			updateChoice{"Manual", -1}, updateChoice{"1 min", 1}, updateChoice{"5 min", 5},
+			updateChoice{"15 min", 15}, updateChoice{"30 min", 30})
+	}
 	a.settingsFooter()
 }
 

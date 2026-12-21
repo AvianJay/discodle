@@ -24,7 +24,8 @@ import (
 
 const api = "https://discord.com/api/v10"
 const Batch = 20
-const Version = "0.3.4"
+const Version = "0.3.5"
+const userAgent = "Discodle/" + Version + " (Kindle; unofficial personal client)"
 
 // Report this app's own Gateway identity throughout the anonymous sign-in
 // transaction. Never borrow a browser identity, build number or device ID.
@@ -40,6 +41,7 @@ var (
 	ErrDenied    = errors.New("Access denied or channel unavailable.")
 	ErrInvalid   = errors.New("Unexpected Discord response.")
 	ErrLarge     = errors.New("Response too large for this device.")
+	ErrService   = errors.New("Discord is temporarily unavailable.")
 )
 
 type Client struct {
@@ -108,7 +110,7 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "Discodle/"+Version+" (Kindle; unofficial personal client)")
+	req.Header.Set("User-Agent", userAgent)
 	resp, err := transport.Do(req)
 	if err != nil {
 		return ErrOffline
@@ -160,6 +162,8 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 			return ErrExpired
 		case resp.StatusCode == 403 || resp.StatusCode == 404:
 			return ErrDenied
+		case resp.StatusCode >= 500:
+			return ErrService
 		default:
 			return fmt.Errorf("Discord refused request (HTTP %d).", resp.StatusCode)
 		}

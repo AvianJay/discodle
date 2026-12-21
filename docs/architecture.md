@@ -1,4 +1,4 @@
-# Discodle 0.3.4 · implementation notes
+# Discodle 0.3.5 · implementation notes
 
 ## Runtime
 
@@ -23,7 +23,11 @@ Membership order is not sidebar order. After loading memberships, Discodle reads
 
 DMs are sorted by last-message snowflake as an unsigned integer, falling back to conversation creation ID. The foreground socket projects [private channel favorites](https://docs.discord.food/resources/user-settings#channel-override-flags) when supplied, not the Favorites pseudo-guild. The optional alphabetical views sort copies. Messages for other DMs move entries without downloading their history. Server messages outside the watched channel are discarded.
 
-The [Gateway protocol](https://docs.discord.com/developers/events/gateway) provides HELLO, heartbeat acknowledgements and sequence-based resume. User-specific events and guild subscriptions follow [observed user protocol behavior](https://docs.discord.food/gateway/gateway-events), not an approved OAuth scope. The reader uses the same Discodle identity as sign-in. Closing, hiding or changing accounts cancels the foreground socket. Short-lived failures have four bounded retries with backoff and jitter. An 8 MiB frame cap protects the reader; very large READY payloads or a blocked Gateway can prevent live updates.
+The [Gateway protocol](https://docs.discord.com/developers/events/gateway) provides HELLO, heartbeat acknowledgements and sequence-based resume. User-specific events and guild subscriptions follow [observed user protocol behavior](https://docs.discord.food/gateway/gateway-events), not an approved OAuth scope. The reader uses the same Discodle identity as sign-in. Closing, hiding or changing accounts cancels the foreground socket. Short-lived failures have four bounded retries with backoff and jitter.
+
+Version 0.3.5 accepts a sequence of zero in READY and sends it back rather than a null heartbeat. It requests [deduplicated users and a prioritized READY](https://docs.discord.food/gateway/using-gateway#list-of-capabilities) plus per-packet zlib compression. This is not zlib-stream. The reader bounds each message at 8 MiB on the wire and 16 MiB decoded, validates the zlib trailer, and accepts uncompressed JSON too. Larger accounts can still exceed the cap. Loopback tests include mixed formats, corrupt compression, sequence zero and a large split initialization. An optional public HELLO-only test is `go test -count=1 -tags=gatewayprobe ./internal/client -run '^TestPublicGatewayHello$'`. It never sends IDENTIFY or RESUME.
+
+After automatic unlock the first WebSocket failure or an eight-second wait can trigger a single foreground HTTPS read. Fallback polling is restricted to the latest open conversation while online, and is disabled while hidden, composing, reading older pages, busy or connected. REST failure and Gateway failure have separate local diagnostic labels. Close reasons, response bodies, URLs and credentials never become diagnostic strings.
 
 The queue holds eight events. Small, complete active-room posts (up to 32 KiB on the wire) merge into the latest page by ID without duplicating outgoing messages. A short batching window reduces redraws. The UI fetches the latest REST window after subscription gaps, queue overflow, reconnects, edits, deletes, reactions and incomplete events. It defers reconciliation while reading older pages or composing, and stops after access denial. Local changes from pushes are saved together after ten seconds or on hide/exit. Only the selected history and preferences enter the encrypted library, never the Gateway resume session or raw packets.
 

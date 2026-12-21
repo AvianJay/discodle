@@ -287,3 +287,67 @@ func TestLiveHistoryBound(t *testing.T) {
 		t.Fatal("history retention or old duplicate handling failed")
 	}
 }
+
+func TestLiveStartupWatchdogAndRecovery(t *testing.T) {
+	a := sample(t)
+	a.db.Session = t.Name()
+	var rest authScript
+	rest.attach(a)
+	a.api = a.newClient(a.db.Session)
+	a.offline, a.live.autoConnect = true, true
+	stream := localLive(t, a)
+	if a.LiveWake() == nil || a.Interval() != 0 {
+		t.Fatal("unlock has no fallback deadline")
+	}
+	rest.steps = []authExchange{{path: "/channels/40/messages", status: 200, reply: `[{"id":"109","channel_id":"40"}]`}}
+	if !a.FlushLive() {
+		t.Fatal("timed-out startup did not start a foreground read")
+	}
+	rest.finish(t, a, "messages")
+	if stream.closed || a.offline || a.Interval() != 15*time.Second || a.live.autoConnect {
+		t.Fatal("slow gateway blocked HTTPS or closed the socket")
+	}
+	a.OnLive(client.LiveEvent{Kind: "DISCONNECTED", Reason: "READY timeout"}, true)
+	if a.live.reason != "READY timeout" || a.busy != "" || a.Interval() != 15*time.Second {
+		t.Fatal("incorrect retry status or duplicate read")
+	}
+	a.OnLive(client.LiveEvent{Kind: "CONNECTED"}, true)
+	if a.liveStatus() != "Live" || a.live.reason != "" || a.Interval() != 0 || !a.live.refresh {
+		t.Fatal("connection did not replace fallback polling")
+	}
+	a.OnLive(client.LiveEvent{Kind: "STOPPED", Reason: "READY size"}, true)
+	if !stream.closed || a.live.reason != "READY size" || a.liveStatus() != "Polling · 15s" {
+		t.Fatal("lost terminal diagnostic")
+	}
+	a.move("connection")
+	a.Render()
+	a.Tap(1002, 75)
+	if a.live.stopped || !a.live.autoConnect || a.live.reason != "" {
+		t.Fatal("retry control did not reset the socket")
+	}
+	a.Render()
+	a.Tap(278, 1175)
+	a.move("messages")
+	if a.Interval() != 0 || a.db.Minutes != -1 {
+		t.Fatal("manual fallback still polls")
+	}
+}
+
+func TestLiveSocketSurvivesHistoryError(t *testing.T) {
+	a := sample(t)
+	a.db.Session = t.Name()
+	s := localLive(t, a)
+	a.live.connected = true
+	a.liveReadFailed(client.ErrService)
+	if s.closed || !a.live.refresh || a.live.misses != 1 {
+		t.Fatal("server failure closed the live connection")
+	}
+	a.liveReadFailed(client.ErrInvalid)
+	if s.closed || !a.live.readPaused || a.live.reason != "REST history" || a.liveStatus() != "Sync needed" {
+		t.Fatal("history error mislabeled as a gateway error")
+	}
+	a.OnLive(push(a.room.ID, "108"), true)
+	if a.FlushLive() || len(a.live.incoming) > 0 {
+		t.Fatal("push applied across an unresolved gap")
+	}
+}
