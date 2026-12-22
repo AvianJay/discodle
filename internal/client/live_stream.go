@@ -154,8 +154,8 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 		return true
 	}
 	seen := make(map[string]bool)
-	private := false
-	var overrides []byte
+	// The four members of a settings row that is too large for the fast path.
+	var guild, level, everyone, overrides []byte
 	for {
 		s.space()
 		s.begin(256)
@@ -192,6 +192,8 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 				dst = &f.D.ResumeURL
 			case "heartbeat_interval":
 				dst = &f.D.Interval
+			case "user":
+				dst, maxSize = &f.D.User, 16<<10
 			case "user_guild_settings":
 				dst, maxSize = &f.D.Settings, 2<<20
 			case "id":
@@ -204,6 +206,10 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 				dst = &f.D.Message
 			case "channel_overrides":
 				dst, maxSize = &overrides, 512<<10
+			case "message_notifications":
+				dst = &level
+			case "suppress_everyone":
+				dst = &everyone
 			}
 		}
 		if dst != nil {
@@ -230,9 +236,13 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 					f.D.resumable = bytes.Equal(raw, []byte("true"))
 				case data && name == "channel_overrides":
 					overrides = append([]byte(nil), raw...)
+				case data && name == "message_notifications":
+					level = append([]byte(nil), raw...)
+				case data && name == "suppress_everyone":
+					everyone = append([]byte(nil), raw...)
 				case data:
 					if name == "guild_id" {
-						private = bytes.Equal(raw, []byte("null"))
+						guild = append([]byte(nil), raw...)
 					}
 					// Optional metadata with an unexpected shape must not
 					// invalidate an otherwise usable session.
@@ -251,8 +261,11 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 		}
 		s.space()
 		if s.eat('}') {
-			if data && private && len(overrides) > 0 {
-				f.D.Settings = favoriteOverrides(overrides)
+			if data && len(overrides) > 0 && f.D.Session == "" {
+				budget := maxQuietChannels
+				if id, rule, favorites, ok := settingsParts(guild, level, everyone, overrides, &budget); ok {
+					f.D.Settings = liveSettings{favorites: favorites, rules: map[string]*alertRule{id: rule}, partial: true}
+				}
 			}
 			return true
 		}

@@ -40,7 +40,7 @@ func TestStreamBoundaries(t *testing.T) {
 		var f liveFrame
 		r := livePadded((36<<10)-18-i, suffix+strings.Repeat(" ", 512))
 		if streamLiveJSON(r, &f) != nil || f.Op != 0 || f.S == nil || *f.S != 0 || f.T != "MESSAGE_CREATE" ||
-			f.D.Channel != "42" || f.D.ID != "77" || f.D.body != nil || len(f.D.Settings) != 1 || f.D.Settings[0] != "82" {
+			f.D.Channel != "42" || f.D.ID != "77" || f.D.body != nil || len(f.D.Settings.favorites) != 1 || f.D.Settings.favorites[0] != "82" {
 			t.Fatal("lost projected fields at a chunk boundary")
 		}
 	}

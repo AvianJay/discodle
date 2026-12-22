@@ -29,10 +29,11 @@ type liveState struct {
 	readPaused                               bool
 
 	// Keep bursts bounded, and hold at most the active room's message data.
-	guilds, dms, refresh bool
-	misses               int
-	incoming             []client.Message
-	bumps                map[string]string
+	// alert asks for one coalesced repaint of the banner and badges.
+	guilds, dms, refresh, alert bool
+	misses                      int
+	incoming                    []client.Message
+	bumps                       map[string]string
 }
 
 func (s *liveState) clearRoom() {
@@ -117,7 +118,7 @@ func (a *App) pauseLive() {
 	}
 	s.stream, s.connected = nil, false
 	s.watchGuild, s.watchRoom = "", ""
-	s.wake, s.bumps = nil, nil
+	s.wake, s.bumps, s.alert = nil, nil, false
 	s.clearRoom()
 	if s.saveDue != nil {
 		a.save()
@@ -140,7 +141,7 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		}
 		// Don't open a socket on a login, verification, or storage screen.
 		switch a.screen {
-		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail":
+		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify":
 		default:
 			return nil
 		}
@@ -279,6 +280,9 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		if e.ChannelID == "" || !strings.HasPrefix(e.Kind, "MESSAGE_") {
 			return false
 		}
+		if a.noteAlert(e) {
+			s.alert = true
+		}
 		if e.GuildID == "" && a.db.Rooms["dm"] != nil {
 			if e.Kind == "MESSAGE_CREATE" && e.MessageID != "" {
 				if s.bumps == nil {
@@ -382,7 +386,7 @@ func (a *App) LiveWake() <-chan time.Time {
 			wait = time.Duration(a.db.BatchMS) * time.Millisecond
 		}
 		switch {
-		case len(s.bumps) > 0 || a.latest() && len(s.incoming) > 0:
+		case len(s.bumps) > 0 || s.alert || a.latest() && len(s.incoming) > 0:
 		case a.livePullNeeded():
 			wait = max(wait, time.Until(s.nextPull))
 		default:
@@ -416,7 +420,8 @@ func (a *App) FlushLive() bool {
 	if !s.connected {
 		return (s.stream != nil || s.stopped) && a.fallbackRead()
 	}
-	changed, repaint := false, false
+	changed, repaint := false, s.alert
+	s.alert = false
 	for channel, id := range s.bumps {
 		list := a.db.Rooms["dm"]
 		if client.BumpDM(list, channel, id) {

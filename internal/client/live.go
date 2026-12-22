@@ -26,15 +26,22 @@ type Live struct {
 	mu      sync.Mutex
 	target  watchTarget
 	reason  string // worker-only, local diagnostic labels, never remote text
+	// Worker-only, from READY and settings updates. See live_notify.go.
+	self  string
+	rules map[string]*alertRule
 }
 
-// Only a small, complete post in the selected conversation can carry content.
-// Other events are invalidation hints for the UI's rate-limited refresh path.
+// Only a small, complete post can carry content: one in the selected
+// conversation, or one that notifies the reader (Alert). Other events are
+// invalidation hints for the UI's rate-limited refresh path.
 type LiveEvent struct {
 	Kind, GuildID, ChannelID, MessageID string
 	Reason                              string
 	FavoriteDMs                         []string // nil = unknown; empty = none
 	NewMessage                          *Message
+	// Alert marks a DM from someone else or a server post that mentions this
+	// account, after the mutes set on Discord. Group is a group DM.
+	Alert, Mention, Group bool
 }
 
 type watchTarget struct{ guild, channel string }
@@ -220,86 +227,16 @@ type liveFrame struct {
 
 type liveData struct {
 	ID        string
-	Guild     string        `json:"guild_id"`
-	Channel   string        `json:"channel_id"`
-	Message   string        `json:"message_id"`
-	Interval  int           `json:"heartbeat_interval"`
-	Session   string        `json:"session_id"`
-	ResumeURL string        `json:"resume_gateway_url"`
-	Settings  liveFavorites `json:"user_guild_settings"`
+	Guild     string       `json:"guild_id"`
+	Channel   string       `json:"channel_id"`
+	Message   string       `json:"message_id"`
+	Interval  int          `json:"heartbeat_interval"`
+	Session   string       `json:"session_id"`
+	ResumeURL string       `json:"resume_gateway_url"`
+	User      liveUser     `json:"user"`
+	Settings  liveSettings `json:"user_guild_settings"`
 	resumable bool
 	body      []byte
-}
-
-// READY can represent user_guild_settings as an array or a versioned wrapper.
-// Inspect one row at a time; no guild notification settings go into the UI.
-type liveFavorites []string
-
-func (favorites *liveFavorites) UnmarshalJSON(b []byte) error {
-	if len(b) > 2<<20 {
-		return nil
-	}
-	if len(b) > 0 && b[0] == '{' {
-		var v struct{ Entries json.RawMessage }
-		if json.Unmarshal(b, &v) != nil {
-			return nil
-		}
-		b = v.Entries
-	}
-	if len(b) == 0 || b[0] != '[' {
-		return nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if _, err := dec.Token(); err != nil {
-		return nil
-	}
-	var row json.RawMessage
-	for n := 0; n < 256 && dec.More(); n++ {
-		if dec.Decode(&row) != nil {
-			break
-		}
-		if ids := favoriteDMs(row); ids != nil {
-			*favorites = ids
-			break
-		}
-	}
-	return nil
-}
-
-func favoriteDMs(b []byte) []string {
-	var row struct {
-		Guild     json.RawMessage `json:"guild_id"`
-		Overrides json.RawMessage `json:"channel_overrides"`
-	}
-	if len(b) > 512<<10 || json.Unmarshal(b, &row) != nil || string(row.Guild) != "null" ||
-		len(row.Overrides) == 0 || row.Overrides[0] != '[' {
-		return nil
-	}
-	return favoriteOverrides(row.Overrides)
-}
-
-func favoriteOverrides(raw []byte) []string {
-	if len(raw) == 0 || raw[0] != '[' {
-		return nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if _, err := dec.Token(); err != nil {
-		return nil
-	}
-	out := make([]string, 0)
-	for n := 0; dec.More(); n++ {
-		var override struct {
-			Channel string `json:"channel_id"`
-			Flags   uint32
-		}
-		if n >= 4096 || dec.Decode(&override) != nil {
-			return nil
-		}
-		if override.Flags&(1<<11) != 0 && valid(override.Channel) {
-			out = append(out, override.Channel)
-		}
-	}
-	return out
 }
 
 func (d *liveData) UnmarshalJSON(b []byte) error {
@@ -309,7 +246,8 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	// Project only the top-level fields. In particular, never retain READY's
-	// guild/member lists, private channels, user settings or account data.
+	// guild/member lists, private channels, user settings or account data
+	// beyond the account's own ID.
 	type fields liveData
 	if json.Unmarshal(b, (*fields)(d)) != nil {
 		*d = liveData{} // Unrelated events can use different ID types.
@@ -318,8 +256,8 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 	if len(b) <= 32<<10 && d.Channel != "" && d.ID != "" {
 		d.body = append([]byte(nil), b...)
 	}
-	if d.Session == "" && d.Guild == "" && bytes.Contains(b, []byte(`"channel_overrides"`)) {
-		d.Settings = favoriteDMs(b)
+	if d.Session == "" && bytes.Contains(b, []byte(`"channel_overrides"`)) {
+		d.Settings = settingsUpdate(b)
 	}
 	return nil
 }
@@ -335,7 +273,16 @@ func (l *Live) dispatch(kind string, d liveData) {
 		"MESSAGE_REACTION_ADD", "MESSAGE_REACTION_ADD_MANY", "MESSAGE_REACTION_REMOVE",
 		"MESSAGE_REACTION_REMOVE_ALL", "MESSAGE_REACTION_REMOVE_EMOJI",
 		"MESSAGE_POLL_VOTE_ADD", "MESSAGE_POLL_VOTE_REMOVE":
-		if !valid(d.Channel) || d.Guild != "" && (d.Channel != w.channel || d.Guild != w.guild) {
+		if !valid(d.Channel) {
+			return
+		}
+		watched := d.Channel == w.channel && d.Guild == w.guild
+		notify := false
+		if kind == "MESSAGE_CREATE" {
+			notify, e.Mention, e.Group = l.alert(&d, time.Now())
+		}
+		// Elsewhere in a server only a mention is worth waking the reader.
+		if d.Guild != "" && !watched && !notify {
 			return
 		}
 		e.MessageID = d.ID
@@ -345,12 +292,20 @@ func (l *Live) dispatch(kind string, d liveData) {
 		if kind != "MESSAGE_DELETE_BULK" && !valid(e.MessageID) {
 			return
 		}
-		if kind == "MESSAGE_CREATE" && d.Channel == w.channel && d.Guild == w.guild && len(d.body) > 0 {
+		if kind == "MESSAGE_CREATE" && (watched || notify) && len(d.body) > 0 {
 			// Use the same bounded, rich Message decoder as messageList.
 			var m Message
 			if json.Unmarshal(d.body, &m) == nil && !m.Truncated && valid(m.Author.ID) &&
 				!m.Timestamp.IsZero() && m.ID == e.MessageID && m.ChannelID == d.Channel && m.GuildID == d.Guild {
 				e.NewMessage = &m
+			}
+		}
+		// A notification without its sender and text has nothing to show.
+		e.Alert = notify && e.NewMessage != nil
+		if !e.Alert {
+			e.Mention, e.Group = false, false
+			if d.Guild != "" && !watched {
+				return
 			}
 		}
 	case "CHANNEL_CREATE", "CHANNEL_UPDATE", "CHANNEL_DELETE", "CHANNEL_RECIPIENT_ADD", "CHANNEL_RECIPIENT_REMOVE":
@@ -369,10 +324,16 @@ func (l *Live) dispatch(kind string, d liveData) {
 		}
 		e.GuildID = d.ID
 	case "USER_GUILD_SETTINGS_UPDATE":
-		if d.Settings == nil {
+		if !d.Settings.known() {
 			return
 		}
-		e.FavoriteDMs = d.Settings
+		l.learn(d.Settings)
+		// A server's row only changes the rules above. The private row also
+		// carries the favorite DMs the inbox shows.
+		if d.Settings.favorites == nil {
+			return
+		}
+		e.FavoriteDMs = d.Settings.favorites
 	case "USER_SETTINGS_PROTO_UPDATE", "USER_SETTINGS_UPDATE":
 	default:
 		return
@@ -549,6 +510,8 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 						return stopLive
 					}
 					*s = liveSession{id: f.D.Session, seq: *f.S, resumeURL: f.D.ResumeURL, subscribed: make(map[string]bool)}
+					l.self, l.rules = string(f.D.User), nil
+					l.learn(f.D.Settings)
 				}
 				if f.S != nil && *f.S > s.seq {
 					s.seq = *f.S
@@ -557,7 +520,7 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 					stage = "WS"
 					ready, timeout = true, nil
 					subscribe = time.After(0)
-					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings})
+					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings.favorites})
 				} else if ready {
 					l.dispatch(f.T, f.D)
 				}

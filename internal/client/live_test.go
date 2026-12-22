@@ -170,18 +170,24 @@ func TestLiveForegroundSocket(t *testing.T) {
 }
 
 func TestLiveFavorites(t *testing.T) {
-	var favorites liveFavorites
-	const settings = `{"version":3,"entries":[{"guild_id":"14","channel_overrides":[{"channel_id":"91","flags":2048}]},
+	var settings liveSettings
+	const wire = `{"version":3,"entries":[{"guild_id":"14","channel_overrides":[{"channel_id":"91","flags":2048}]},
 		{"guild_id":null,"channel_overrides":[{"channel_id":"42","flags":2049},{"channel_id":"73","flags":1024},{"channel_id":"bad","flags":2048}]}]}`
-	if json.Unmarshal([]byte(settings), &favorites) != nil || len(favorites) != 1 || favorites[0] != "42" {
+	if json.Unmarshal([]byte(wire), &settings) != nil || len(settings.favorites) != 1 || settings.favorites[0] != "42" ||
+		len(settings.rules) != 2 || settings.partial {
 		t.Fatal("only valid favorite DMs may be projected")
 	}
 	for _, raw := range []string{`null`, `[]`, `[{"guild_id":null}]`, `[{"channel_overrides":[]}]`,
 		`[{"guild_id":"1","channel_overrides":[]}]`, `[{"guild_id":null,"channel_overrides":{}}]`} {
-		var f liveFavorites
-		if json.Unmarshal([]byte(raw), &f) != nil || f != nil {
+		var s liveSettings
+		if json.Unmarshal([]byte(raw), &s) != nil || s.favorites != nil {
 			t.Fatal("missing or malformed preferences must preserve cached favorites")
 		}
+	}
+	// A notification member with an unexpected shape costs only itself.
+	const odd = `[{"guild_id":null,"channel_overrides":[{"channel_id":"42","flags":2048,"muted":"yes","mute_config":7,"message_notifications":[]}]}]`
+	if json.Unmarshal([]byte(odd), &settings) != nil || len(settings.favorites) != 1 || len(settings.rules[""].channels) != 0 {
+		t.Fatal("an odd mute field discarded the favorite beside it")
 	}
 }
 

@@ -41,6 +41,11 @@ type library struct {
 	AlphaDMs      bool            `json:",omitempty"`
 	BatchMS       int             `json:",omitempty"`
 	FavoriteDMs   map[string]bool `json:",omitempty"`
+	// Notifications are on by default: DMs, mentions, the banner and its text.
+	NoDMAlerts      bool `json:",omitempty"`
+	NoMentionAlerts bool `json:",omitempty"`
+	NoBanner        bool `json:",omitempty"`
+	NoAlertText     bool `json:",omitempty"`
 }
 
 func empty() library { return library{Rooms: map[string][]client.Item{}, Books: map[string]*history{}} }
@@ -119,6 +124,7 @@ type App struct {
 	selectedServerPage                 int
 	db                                 library
 	live                               liveState
+	alerts                             alertState
 	api                                *client.Client
 	vault                              *vault.Vault
 	path                               string
@@ -217,6 +223,9 @@ func (a *App) move(screen string) {
 	a.pics.cancel()
 	a.screen = screen
 	a.notice = ""
+	if screen == "messages" {
+		a.clearAlert(a.room.ID) // On screen now; local only, nothing is acknowledged.
+	}
 	a.edit("")
 	a.turns++
 	if a.turns >= 8 {
@@ -339,6 +348,7 @@ func (a *App) forget() {
 }
 func (a *App) resetViews() {
 	a.resetLive()
+	a.alerts = alertState{}
 	a.pics.cancel()
 	a.pics = identityStore{}
 	a.filter = ""
@@ -434,6 +444,11 @@ func (a *App) choose(row client.Item) {
 		a.openServer(row)
 		return
 	}
+	a.enter(row)
+}
+
+// enter opens a conversation of the current server from any screen.
+func (a *App) enter(row client.Item) {
 	a.searching = false
 	a.live.misses = 0
 	a.live.readPaused = false

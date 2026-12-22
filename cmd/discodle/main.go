@@ -86,6 +86,8 @@ func run() error {
 		case <-a.SaveDue():
 			a.SaveLive()
 			paint = false
+		case <-a.BannerDue():
+			paint = a.ExpireBanner()
 		case <-alarm:
 			alarm = nil
 			period = 0

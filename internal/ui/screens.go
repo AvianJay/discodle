@@ -35,11 +35,16 @@ func (a *App) Render() *image.Gray {
 		a.connectionSettings()
 	case "lists":
 		a.listSettings()
+	case "alerts":
+		a.alertsView()
+	case "notify":
+		a.notifySettings()
 	case "remove":
 		a.remove()
 	case "actions", "poll", "modal", "modalEdit", "link":
 		a.actions()
 	}
+	a.drawBanner()
 	a.fetchIcons()
 	return a.Gray
 }
@@ -85,6 +90,10 @@ func (a *App) chatHeader(back func()) {
 	if a.screen == "messages" {
 		a.tool("sync", 895, 73, 45, func() { a.live.stopped = false; a.load(false, false) })
 		a.tool("settings", 1005, 73, 48, a.options)
+		// Waiting elsewhere. The lists behind the arrow say where.
+		if n := a.alertTotal(); n > 0 {
+			a.badge(101, 41, n)
+		}
 	}
 	a.fill(0, 145, Width, 2, light)
 }
@@ -163,6 +172,9 @@ func (a *App) rail() {
 	}
 	a.round(23, 31, 96, 96, 32, black)
 	a.icon("chat", 71, 79, 52, white)
+	if n := a.alertsIn("dm"); n > 0 {
+		a.badge(110, 40, n)
+	}
 	a.hit(0, 12, railWidth, 130, func() { a.openServer(dmHome) })
 	a.fill(34, 155, 74, 3, line)
 	servers := displayOrder(a.db.Servers, a.db.AlphaGuilds)
@@ -190,6 +202,9 @@ func (a *App) rail() {
 			a.round(21, cy-50, 100, 100, 34, white)
 		}
 		a.tile(s, 27, cy-44, 88, false)
+		if n := a.alertsIn(s.ID); n > 0 {
+			a.badge(110, cy-38, n)
+		}
 		a.hit(0, cy-60, railWidth, 120, func() { a.openServer(s) })
 	}
 	if a.searching {
@@ -226,7 +241,11 @@ func (a *App) directory() {
 	} else {
 		a.tile(a.server, 175, 44, 74, false)
 	}
-	a.text(270, 99, -46, a.fit(title, -46, 552))
+	a.text(270, 99, -46, a.fit(title, -46, 430))
+	a.tool("bell", 768, 81, 46, a.openAlerts)
+	if n := a.alertTotal(); n > 0 {
+		a.badge(795, 55, n)
+	}
 	a.tool("sync", 887, 81, 44, func() { a.live.stopped = false; sync() })
 	if guilds {
 		a.tool("power", 1006, 81, 44, a.leave)
@@ -376,7 +395,18 @@ func (a *App) directory() {
 			a.tile(row, 220-d/2, cy-d/2, d, dm)
 			baseline := cy + 12
 			nameWidth := 687
-			if dm && !a.db.HidePreviews {
+			var unread *alert
+			if dm {
+				unread = a.alertFor(row.ID)
+			} else if n := a.alertsIn(row.ID); n > 0 {
+				a.badge(220+d/2-6, cy-d/2+8, n)
+			}
+			if unread != nil {
+				baseline, nameWidth = cy-8, 530
+				a.label(290, cy+39, -29, a.fit(a.alertText(*unread, a.db.HidePreviews), -29, 716), black)
+				a.label(933, cy-9, 25, unread.posted.Local().Format("15:04"), secondary)
+				a.badge(220+d/2-6, cy-d/2+8, unread.count)
+			} else if dm && !a.db.HidePreviews {
 				if h := a.db.Books[row.ID]; h != nil && len(h.Messages) > 0 {
 					m := h.Messages[0]
 					baseline = cy - 8
@@ -396,7 +426,9 @@ func (a *App) directory() {
 		} else {
 			a.icon("hash", 222, cy, 44, secondary)
 			a.text(277, cy+12, 36, a.fit(row.Name, 36, 624))
-			if h := a.db.Books[row.ID]; h != nil && !h.Updated.IsZero() {
+			if unread := a.alertFor(row.ID); unread != nil {
+				a.badge(962, cy, unread.count)
+			} else if h := a.db.Books[row.ID]; h != nil && !h.Updated.IsZero() {
 				a.label(926, cy+10, 26, h.Updated.Local().Format("15:04"), secondary)
 			}
 		}

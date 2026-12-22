@@ -118,6 +118,13 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    launch from KUALA. On a PW4 the synthetic run passed and a user confirmed
    the open and return with a real link in 0.3.7. Sleep and wake, Live
    reconnection and KUALA were not checked.
-7. Test upgrade and uninstall with synthetic data. Confirm no orphaned
+7. With Live connected, have a second account send a DM while you are on
+   a list, in another chat and while composing. Check the banner, its
+   12-second expiry, **×**, the counts and the bell's list, and look for
+   ghosting where the banner was. Mute that DM on another device and confirm
+   silence. Have the second account mention you in a server of more than 25
+   members that you have not opened in this session. None of this has been
+   done on hardware or with a real account as of 0.3.8.
+8. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.

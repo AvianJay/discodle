@@ -5,7 +5,7 @@ import "testing"
 func TestPreferenceSurfaces(t *testing.T) {
 	a := testApp(t)
 	a.offline = true
-	for _, screen := range []string{"settings", "connection", "lists"} {
+	for _, screen := range []string{"settings", "connection", "lists", "notify"} {
 		a.move(screen)
 		renderFixture(t, a, "preferences-"+screen)
 		if len(a.buttons) == 0 {
@@ -58,7 +58,9 @@ func TestPreferenceNavigation(t *testing.T) {
 		t.Fatal("could not enable live updates or connect on unlock")
 	}
 	tap(64, 75, "settings")
-	tap(962, 727, "settings")
+	tap(400, 580, "notify")
+	tap(64, 75, "settings")
+	tap(962, 812, "settings")
 	if !a.db.HideIcons {
 		t.Fatal("profile pictures switch did not turn off")
 	}

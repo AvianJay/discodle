@@ -1,8 +1,8 @@
-# Discodle 0.3.7 · Paperwhite 4
+# Discodle 0.3.8 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. They ran against synthetic Gateway frames only: no Kindle and no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -49,12 +49,21 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - **Settings → Servers & DMs** controls local sorting and cached DM previews. By default the server rail and directory follow your Discord layout, including the order within each folder. Folders are flattened, not rendered as expandable groups. If settings are unavailable the reader keeps the previous order for current memberships. Tap Sync on the server list to reload it.
 - Direct and group messages share one newest-activity list. When Discord supplies DM favorites, they come first. Requests and spam stay at the end. Tap the speech bubbles to return to the top. The optional A–Z views never modify your account.
 
+## Notifications
+
+- While **Live** is connected, a direct or group message from someone else, or a server post that mentions you or `@everyone`, shows a banner at the top for 12 seconds. Tap it to open the conversation, or **×** to put it away. A banner that has only just appeared ignores taps for a moment, so a finger already heading for the header cannot open it by accident. It waits while you type, fill in a form or view a picture, and the conversation you are reading never notifies.
+- Counts mark where something is waiting: on the speech bubbles and server icons in the rail, on rows of the DM, server and channel lists, and beside the back arrow in a chat. The **bell** at the top of a list opens up to 14 waiting conversations, newest first. Opening a conversation clears its entry. **Clear all** empties the list.
+- Your Discord settings apply. A muted DM or channel and the **Nothing** level are silent, a muted server still lets a mention through, **Suppress @everyone** is honored and `@silent` posts never notify. Role mentions, muted categories, blocked users and Do Not Disturb are not recognized. A server set to **All messages** still notifies for mentions only.
+- A mention opens only a channel the reader can list. One in a thread or an age-restricted channel says so instead.
+- **Settings → Notifications** turns direct messages, mentions, the banner and message text on or off for this Kindle. The gear on the bell's list opens the same page.
+- Notifications exist only while Discodle is open and awake. Nothing arrives during sleep, while the Kindle browser is in front or after exit, and what was missed is not replayed. Nothing is marked as read on Discord, and the list is not saved.
+
 ## Read and write
 
 - The **speech bubbles** at the top of the rail open DMs. Tap a server icon for channels, the **grid** for all servers, or the **gear** for settings. Tap a channel category to fold or expand it. Search filters the current list by name or category. Tap the checkmark to keep a filter, then × to clear it.
 - **Older** and **Newer** move by one screen. Each page fits the available space, groups consecutive messages from the same sender and reads from top to bottom. Tap the circular arrows to sync and return to the most recent posts. DM previews use cached conversations instead of fetching every inbox.
 - Tap the **reply arrow** beside a name or tap an individual post for full text, reply and reaction options. Tap an existing Unicode reaction chip to toggle it; black chips are yours. Tap **Image** for a grayscale preview.
-- Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Back discards a draft. Mention notifications are disabled. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
+- Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Back discards a draft. Messages you send never ping the people they mention. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
 - **繁體中文**: tap **注音** for the Taiwanese Daqian layout. Type `ㄋㄧˇㄏㄠˇ` and choose **你好**. Use the arrows to change candidate pages. Space confirms the highlighted phrase while composing. A 141,559-phrase offline dictionary also suggests continuations. See [keyboard and prediction](docs/ime.md).
 - Tap an embed, forwarded post, system event or app card to read its paginated details. Polls use real answer IDs. Select answers, then **Submit vote**. A button or string select opens a confirmation sheet. Enable **Listen for a form** before sending if the app returns a text modal. Unsupported controls stay inactive. See [renderer and interactions](docs/renderer.md).
 - Tap a link or a link button to read its full address first. **Open in Kindle browser** then hands it to the stock browser. Tap **×** there to return to the same page. Nothing is requested from the linked site before that tap, and the browser gets no Discord session from Discodle. Live updates pause while the browser is in front. The button needs the Chromium browser of firmware 5.16.4 or later and is not drawn without it. See [browser hand-off](docs/architecture.md#kindle-browser-hand-off-037).
@@ -82,7 +91,7 @@ Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-s
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. There is no background notification service, voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
 
 ## Build
 
