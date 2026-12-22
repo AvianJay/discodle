@@ -2,7 +2,7 @@
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a test build did this on a PW4 with firmware 5.17.1.0.3 using example pages, not a signed-in account. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 

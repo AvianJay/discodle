@@ -115,7 +115,9 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    sleep and wake with the browser in front, then tap **×**. Discodle should
    return once to the same page and reconnect Live. From a terminal, `ps`
    should show one `discodle` and no leftover `launch.sh`. Repeat after a
-   launch from KUALA. Only the synthetic part of this was run on a PW4.
+   launch from KUALA. On a PW4 the synthetic run passed and a user confirmed
+   the open and return with a real link in 0.3.7. Sleep and wake, Live
+   reconnection and KUALA were not checked.
 7. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.
