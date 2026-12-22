@@ -1,4 +1,4 @@
-# Discodle 0.3.6 · implementation notes
+# Discodle 0.3.7 · implementation notes
 
 ## Runtime
 
@@ -10,6 +10,7 @@ Library scriptlet or optional KUALA menu
     ├─ foreground events → WSS gateway.discord.gg → bounded UI queue
     ├─ visible icons only → HTTPS cdn.discordapp.com (no account header)
     ├─ manual preview → HTTPS cdn.discordapp.com/attachments/ (no account header)
+    ├─ explicit link tap → window unmapped → LIPC appmgrd start app://com.lab126.browser?url=…
     └─ optional encrypted snapshot → /mnt/us/discodle/reading.v1
 ```
 
@@ -35,6 +36,16 @@ After automatic unlock the first WebSocket failure or an eight-second wait can t
 
 The queue holds eight events. Small, complete active-room posts (up to 32 KiB on the wire) merge into the latest page by ID without duplicating outgoing messages. A short batching window reduces redraws. The UI fetches the latest REST window after subscription gaps, queue overflow, reconnects, edits, deletes, reactions and incomplete events. It defers reconciliation while reading older pages or composing, and stops after access denial. Local changes from pushes are saved together after ten seconds or on hide/exit. Only the selected history and preferences enter the encrypted library, never the Gateway resume session or raw packets.
 
+### Kindle browser hand-off (0.3.7)
+
+**Open in Kindle browser** on the link page is the only path that contacts a linked site. Discodle sends nothing itself. `internal/kindle` runs `lipc-set-prop com.lab126.appmgrd start "app://com.lab126.browser?url=…"`, the stock browser's own registration. On firmware 5.17.1.0.3 the browser logs that it received the address from the manager and loads everything after `url=` verbatim: an echo page showed a query string, `&`, a nested `url=` and a 1,979-byte address arriving unchanged. Only `http` and `https` addresses with a host, no user info and at most 2,000 bytes are passed. The browser keeps its own cookies, history and user agent.
+
+Discodle is not a registered application, so the manager cannot move it aside. With the window mapped the browser loaded underneath it. The window is therefore unmapped first, the way stock applications leave the Awesome application layer, and the manager then sees the same stack as a launch from Home. That keeps the browser's address bar and **×** on screen. The worker waits up to 30 seconds for `activeApp` to become the browser, or maps the window again and reports that it did not open. Afterwards it blocks on `lipc-wait-event com.lab126.appmgrd appStateChange`, looks again one second after any event and otherwise every 20 seconds, and maps the window once another application is active. There is no polling loop while a page is read. On the test device the browser was in front 2.2–2.5 seconds after the tap, and Discodle within about two seconds of **×**.
+
+The Library launcher is an `unloadOnPause` application. Starting the browser unloads it, and its [unload handler](https://github.com/KindleModding/sh_integration/blob/main/launcher/main.c) runs `kill -9` on the one process it spawned. With `exec ./discodle` that process was the reader, which died as the browser appeared. `launch.sh` now keeps its shell as that process and waits. `PR_SET_PDEATHSIG` turns the shell's death into SIGHUP. The event loop ignores it only while a hand-off is active; any other loss of the launcher ends the session as before, but through the normal exit path instead of SIGKILL. After the first hand-off Home, not the launcher, is the active application beneath Discodle.
+
+Checked on a PW4 through the real launcher with builds that opened the link page directly: hand-off and return (twice with a test loop, once with the release event loop), exit afterwards, exit without a hand-off, and exit when another application started the browser. **Not checked:** a link from a signed-in account in the release build, sleep and wake with the browser in front (the log of an earlier sleep shows no manager state change), heavy pages on 512 MB, other models and firmware. Hiding still closes the Gateway socket; it reconnects on a list or chat screen after the return.
+
 ### Network and cache
 
 `internal/client` sets the API host in the binary, does not follow redirects, uses certificate verification and imports Go's fallback CA set. The timeout is 15 seconds per request. Request headers, bodies, URLs and raw errors are not presented as diagnostics. An exhausted sign-in route does not block a separate factor route, but actual 429s pause API calls. An expired session stops authenticated calls until sign-in. No API action is replayed by an application retry loop.
@@ -53,6 +64,7 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 
 ## Verification record
 
+- 0.3.7: unit tests cover the manager address, hide-before-start ordering, restore on a failed or missing browser, one session at a time, event pacing, and the link page's button, busy state, failure notice and stale results. The [browser hand-off](#kindle-browser-hand-off-037) ran on a PW4 with firmware 5.17.1.0.3 over SSH, using synthetic taps and example pages. The race detector and the Xvfb display test were not rerun for this release.
 - 0.3.4: local WebSocket tests cover HELLO/identify, guild subscription, active-room and DM dispatch, heartbeat sequence, resume, queue limits, reconnect and cancellation. UI tests cover unlock with and without auto-connection, folder and favorite ordering, burst coalescing, older pages, drafts, throttling, revocation and HTTPS fallback. Native race checks and emulated ARM client/UI tests passed. Live 0.3.4 behavior still needs a device check.
 - For 0.3.3, the HTTP contract tests check Discodle's three public identity fields throughout anonymous login and exclude the sign-in header from authenticated and media requests. Keypad tests cover extra taps, intentional repeats, fresh entry after rejection and separate TOTP, backup and SMS labels.
 - For 0.3.2, the native and emulated ARM tests exercised masked keypad taps, retry with leading zeroes, method selection, SMS request gating, backup codes, expired tickets, required actions, profile verification, encrypted restart and account isolation. These use synthetic HTTP responses, not a live Discord account. See [physical checks](authentication.md).

@@ -20,6 +20,7 @@ type interactionState struct {
 	answers      map[string]string
 	fieldIndex   int
 	link, origin string
+	opened       bool
 }
 
 func (a *App) actions() {
@@ -64,14 +65,45 @@ func (a *App) inspectLink(url string) {
 func (a *App) linkView() {
 	a.top("Link details", "", func() { src := a.origin; a.interactionState = interactionState{}; a.move(src) }, nil)
 	a.text(margin, 285, -41, a.fit(linkHost(a.link), -41, space))
-	a.label(margin, 371, 30, "This address has not been opened.", secondary)
+	status := "This address has not been opened."
+	if a.opened {
+		status = "Opened in the Kindle browser."
+	}
+	a.label(margin, 371, 30, status, secondary)
 	ls := a.lines(a.link, 32, space)
 	for i, s := range ls[:min(len(ls), 15)] {
 		a.text(margin, 475+i*49, 32, s)
 	}
-	if len(ls) > 15 {
+	if a.feedback() != "" {
+		a.noticeAt(536, 1236, space)
+	} else if len(ls) > 15 {
 		a.label(margin, 1236, 30, "Long address truncated", secondary)
 	}
+	if a.OpenLink != nil {
+		a.pill(margin, 1301, space, 103, "Open in Kindle browser", true, a.openLink)
+	}
+}
+
+// Only this explicit tap contacts the linked site, and it does so from the
+// Kindle's browser: no Discord session, header or cookie goes with it.
+func (a *App) openLink() {
+	link, open := a.link, a.OpenLink
+	if open == nil || linkHost(link) == "" {
+		return
+	}
+	a.work("Opening Kindle browser…", func() func() {
+		err := open(link)
+		return func() {
+			if a.screen != "link" || a.link != link {
+				return
+			}
+			if err != nil {
+				a.notice = "The Kindle browser did not open."
+				return
+			}
+			a.opened = true
+		}
+	})
 }
 func (a *App) openPoll() {
 	p := a.selected.Poll

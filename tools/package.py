@@ -26,7 +26,8 @@ ASSETS = (
 INSTALLER = "Install-Discodle.sh"
 DOCS = ("README.md", "docs/architecture.md", "docs/platform.md", "docs/discord.md", "docs/authentication.md",
         "docs/ime.md", "docs/renderer.md", "docs/launcher.md", "docs/qr-login.md")
-GO_DIRS = ("cmd/discodle", "internal/client", "internal/display", "internal/ui", "internal/vault","internal/ime")
+GO_DIRS = ("cmd/discodle", "internal/client", "internal/display", "internal/kindle", "internal/ui",
+           "internal/vault", "internal/ime")
 
 
 def go(*args):

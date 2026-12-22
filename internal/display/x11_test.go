@@ -66,11 +66,12 @@ func TestLiveX11(t *testing.T) {
 			}
 		}
 	}
-	if err := x.UnmapWindowChecked(w.conn, w.id).Check(); err != nil {
+	// Stepping aside for the Kindle browser and coming back.
+	if err := w.Hide(); err != nil {
 		t.Fatal(err)
 	}
 	wait("hide")
-	if err := x.MapWindowChecked(w.conn, w.id).Check(); err != nil {
+	if err := w.Show(); err != nil {
 		t.Fatal(err)
 	}
 	wait("show")

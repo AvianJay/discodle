@@ -73,6 +73,11 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
   `PC:N` requests no persistent bars, and `ID` must not contain underscores.
   No direct access to `/dev/input` or an exclusive input grab is needed when
   the firmware delivers ordinary X pointer events.
+- Discodle is deliberately not in the [application manager](https://kindlemodding.org/kindle-apps-and-services/com.lab126.appmgrd.html)'s
+  registry. The manager can start a stock application, but cannot pause or
+  lower Discodle for it, and the Library launcher is unloaded as soon as one
+  starts. See [browser hand-off](architecture.md#kindle-browser-hand-off-037)
+  for the unmap, `launch.sh` and SIGHUP consequences.
 - [X11 `PutImage`](https://www.x.org/releases/current/doc/xproto/x11protocol.html#requests:PutImage)
   transfers pixels into a rectangle, **not** an E Ink waveform command.
   Send changed regions, respect the server's pixel format and request-size
@@ -106,6 +111,11 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    idle, obscured, asleep and after exit. Inspect process RSS before and
    after repeated previews. Check battery change over several hours, not
    a few page turns. A local fixture does not measure real radio cost.
-6. Test upgrade and uninstall with synthetic data. Confirm no orphaned
+6. Open a link from a real message with **Open in Kindle browser**. Read,
+   sleep and wake with the browser in front, then tap **×**. Discodle should
+   return once to the same page and reconnect Live. From a terminal, `ps`
+   should show one `discodle` and no leftover `launch.sh`. Repeat after a
+   launch from KUALA. Only the synthetic part of this was run on a PW4.
+7. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.

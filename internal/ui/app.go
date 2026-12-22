@@ -149,6 +149,9 @@ type App struct {
 	offline, hidden, quit, full bool
 	turns                       int
 	Ready                       chan func()
+	// OpenLink shows an http(s) address in the device browser and returns
+	// once it is in front. Nil where there is none; the button is not drawn.
+	OpenLink func(string) error
 }
 
 func New(assetDir, path string) (*App, error) {

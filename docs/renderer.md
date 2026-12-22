@@ -8,7 +8,7 @@
 
 | Content | On the Kindle |
 | --- | --- |
-| Embeds and link previews | Author, provider, title, description, short paired fields, stacked longer fields, image/thumbnail tiles, footer and date. Link details show the destination without opening a browser or contacting the linked site. |
+| Embeds and link previews | Author, provider, title, description, short paired fields, stacked longer fields, image/thumbnail tiles, footer and date. Link details show the destination first. The linked site is contacted only after **Open in Kindle browser**, and then by the stock browser, not by Discodle. |
 | Components V1 and V2 | Action rows, buttons, string selects, containers, sections and accessories, text displays, separators, thumbnail, gallery, file and label blocks. V2 uses its component tree, not a second rendering of the underlying attachments. |
 | Polls | Select one or more answers, page through choices and tap **Submit vote**. Clear current choices and tap **Remove vote** to withdraw. Closed polls are read-only. A missing tally displays a dash, not invented counts. The poll view shows the share of selections, not unique voters. The compact card scales bars to its leading count. |
 | Replies, forwards and events | Reply preview, indented read-only forwarded snapshots, member joins, boosts, pins, thread creation/starter and other event labels. No separate thread browser. |
@@ -19,7 +19,7 @@
 
 ## Actions and forms
 
-Buttons and string-select options use a separate confirmation sheet. Select the desired values and tap **Send action**. Disabled, premium, entity-picker, unsupported or forwarded controls cannot submit. A link button shows the host and URL rather than sending an interaction. No action or vote is automatically retried. An acknowledgement is not proof the application completed the action.
+Buttons and string-select options use a separate confirmation sheet. Select the desired values and tap **Send action**. Disabled, premium, entity-picker, unsupported or forwarded controls cannot submit. A link button shows the host and URL rather than sending an interaction, and can be opened from there like any other link. No action or vote is automatically retried. An acknowledgement is not proof the application completed the action.
 
 If a bot is expected to return a modal, enable **Listen for a form** before sending. This opens a short-lived, authenticated Discord Gateway connection only for that request. The client checks the application, channel, request nonce and any returned guild ID. A matching form can contain text inputs in action rows or labels. Tap a field, edit, tap the checkmark, then **Submit form**. Inputs are not stored in the offline snapshot. Never enter account credentials or verification codes into an application form.
 

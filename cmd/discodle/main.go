@@ -9,10 +9,13 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"discodle/internal/display"
+	"discodle/internal/kindle"
 	"discodle/internal/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -41,6 +44,14 @@ func run() error {
 	}
 	defer w.Close()
 	defer a.PauseUpdates()
+	var browser *kindle.Browser
+	if kindle.Supported() {
+		browser = &kindle.Browser{Hide: w.Hide, Show: w.Show}
+		a.OpenLink = browser.Open
+	}
+	// See parent_linux.go. Also a closed terminal after "kpm launch discodle".
+	orphaned := make(chan os.Signal, 1)
+	signal.Notify(orphaned, syscall.SIGHUP)
 	width, height := w.Size()
 	var scaled *image.Gray
 	if width != ui.Width || height != ui.Height {
@@ -79,6 +90,14 @@ func run() error {
 			alarm = nil
 			period = 0
 			a.Tick()
+		case <-orphaned:
+			// Starting the browser unloads the Library launcher, which is
+			// expected: stay and wait to be shown again. Any other loss of
+			// the launcher ends the session as before, but saves first.
+			if browser == nil || !browser.Active() {
+				return nil
+			}
+			continue
 		}
 		if a.Done() {
 			return nil

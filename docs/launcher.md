@@ -15,7 +15,7 @@ After indexing, clear any Books-only filter and search **Library → All** or **
 
 Like [KindleModding/example_kpm_package](https://github.com/KindleModding/example_kpm_package/tree/fa4d169716d3f3f07cd2ac215002014a9b600d4b), the archive includes `scriptlets/Discodle.sh`. The [KPM hook](https://github.com/KindleModding/KPM/blob/4800e09412ceee6cc85ca924dc13fb27ba867d9b/src/install.c) checks the payload, copies the scriptlet into a staging directory on the same volume, verifies it and renames it to `/mnt/us/documents/Discodle.sh`. It verifies the destination before reporting success.
 
-The eight-line scriptlet has LF endings and metadata in the first six lines. It executes `/var/local/kmc/bin/kpm launch discodle`, which selects the installed package directory and runs `launch.sh`. The optional KUALA menu is not on the Library launch path.
+The eight-line scriptlet has LF endings and metadata in the first six lines. It executes `/var/local/kmc/bin/kpm launch discodle`, which selects the installed package directory and runs `launch.sh`. Since 0.3.7 that script starts the reader as a child and waits for it instead of replacing itself. The Library launcher kills the one process it spawned when another application starts, and that must be the shell for Discodle to [return from the Kindle browser](architecture.md#kindle-browser-hand-off-037). The optional KUALA menu is not on the Library launch path.
 
 On upgrade KPM runs the old uninstall hook and new install hook. A leftover exact 0.3.0 launcher can also be migrated. Uninstall removes the matching launcher and optional menu, preserves edited files, and leaves `/mnt/us/discodle/` intact. KPM manages the package folder. A failed upgrade is not guaranteed to restore the previous version.
 

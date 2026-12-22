@@ -1,8 +1,8 @@
-# Discodle 0.3.6 · Paperwhite 4
+# Discodle 0.3.7 · Paperwhite 4
 
-Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server.
+Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a test build did this on a PW4 with firmware 5.17.1.0.3 using example pages, not a signed-in account. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -57,6 +57,7 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Back discards a draft. Mention notifications are disabled. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
 - **繁體中文**: tap **注音** for the Taiwanese Daqian layout. Type `ㄋㄧˇㄏㄠˇ` and choose **你好**. Use the arrows to change candidate pages. Space confirms the highlighted phrase while composing. A 141,559-phrase offline dictionary also suggests continuations. See [keyboard and prediction](docs/ime.md).
 - Tap an embed, forwarded post, system event or app card to read its paginated details. Polls use real answer IDs. Select answers, then **Submit vote**. A button or string select opens a confirmation sheet. Enable **Listen for a form** before sending if the app returns a text modal. Unsupported controls stay inactive. See [renderer and interactions](docs/renderer.md).
+- Tap a link or a link button to read its full address first. **Open in Kindle browser** then hands it to the stock browser. Tap **×** there to return to the same page. Nothing is requested from the linked site before that tap, and the browser gets no Discord session from Discodle. Live updates pause while the browser is in front. The button needs the Chromium browser of firmware 5.16.4 or later and is not drawn without it. See [browser hand-off](docs/architecture.md#kindle-browser-hand-off-037).
 - Tap a supported image, thumbnail, gallery item or sticker to fetch a static preview. Media is limited to 3 MiB, 3 megapixels and 4096 px per side. The reader reduces it to at most 840 px and 16 gray levels. Images are not saved to disk. Refresh expired links with **Sync**.
 
 ## Offline reading and power

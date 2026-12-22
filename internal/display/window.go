@@ -118,6 +118,13 @@ func (w *Window) setup() error {
 func (w *Window) Size() (int, int)     { return w.canvas.width, w.canvas.height }
 func (w *Window) Events() <-chan Event { return w.events }
 
+// Hide and Show unmap and remap the window, the way stock applications leave
+// and rejoin the Awesome application layer. The resulting hide and show
+// events arrive through Events like any other visibility change. Both are
+// safe to call from another goroutine.
+func (w *Window) Hide() error { return x.UnmapWindowChecked(w.conn, w.id).Check() }
+func (w *Window) Show() error { return x.MapWindowChecked(w.conn, w.id).Check() }
+
 func (w *Window) Close() {
 	w.once.Do(func() {
 		close(w.stop)
