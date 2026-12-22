@@ -137,6 +137,13 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    previewing, deleting all and exit passed by hand on a PW4 in a test build,
    and a user confirmed screenshots and sending with the installed release.
    The list, the keyboard and a channel without permission were not tried.
-9. Test upgrade and uninstall with synthetic data. Confirm no orphaned
+9. New in 0.4.0, none of it tried on a device yet. Compare the time of a post
+   with an official client. Switch language on the sign-in, unlock and settings
+   pages. With Wi-Fi off, open a channel, tap **Cancel**, go back and exit; then
+   turn Wi-Fi on while it waits. Let the Kindle sleep for a minute and for an
+   hour with a chat open, and check that Live returns. In a channel of your
+   own, edit, pin and delete a post, mention yourself from a second account,
+   and run one app command. Watch for ghosting where the typing line changes.
+10. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.

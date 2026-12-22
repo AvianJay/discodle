@@ -34,7 +34,7 @@ func TestOrderedGuilds(t *testing.T) {
 		exchange{method: "GET", url: guildSettingsURL, status: 200,
 			response: `{"settings":"` + base64.StdEncoding.EncodeToString(wire) + `"}`})
 	previous := []Item{{ID: "4", Name: "Old"}, {ID: "7"}}
-	got, err := c.OrderedGuilds(previous)
+	got, err := c.OrderedGuilds(previous, nil)
 	want := []Item{{ID: "9007199254740993", Name: "A"}, {ID: "9007199254740992", Name: "B"}, {ID: "4", Name: "Renamed", Icon: "new"}}
 	if err != nil || !reflect.DeepEqual(got, want) || previous[0].Name != "Old" {
 		t.Fatal("expected folder order and fresh metadata, without mutating prior state")
@@ -84,7 +84,7 @@ func TestGuildSettingsUnavailable(t *testing.T) {
 		c := scripted(t, session,
 			exchange{method: "GET", url: guildList, status: 200, response: `[{"id":"1"},{"id":"2"},{"id":"3"}]`},
 			exchange{method: "GET", url: guildSettingsURL, status: tc.status, response: tc.body})
-		got, err := c.OrderedGuilds([]Item{{ID: "2"}, {ID: "1"}})
+		got, err := c.OrderedGuilds([]Item{{ID: "2"}, {ID: "1"}}, nil)
 		if !errors.Is(err, tc.fail) {
 			t.Fatal("settings failure not classified correctly")
 		}
@@ -108,7 +108,7 @@ func TestGuildOrderSkipsUnnecessaryRequests(t *testing.T) {
 		{200, `[]`, 0}, {200, `[{"id":"3"}]`, 1}, {401, `{}`, 0},
 	} {
 		c := scripted(t, session, exchange{method: "GET", url: guildList, status: tc.status, response: tc.body})
-		got, err := c.OrderedGuilds(nil)
+		got, err := c.OrderedGuilds(nil, nil)
 		if len(got) != tc.want || (tc.status == 401) != errors.Is(err, ErrExpired) {
 			t.Fatal("unexpected guild response")
 		}

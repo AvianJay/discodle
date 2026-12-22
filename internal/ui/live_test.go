@@ -14,11 +14,13 @@ type localStream struct {
 	events      chan client.LiveEvent
 	guild, room string
 	closed      bool
+	searches    []string // name and nonce, in turn
 }
 
 func (l *localStream) Events() <-chan client.LiveEvent { return l.events }
 func (l *localStream) Watch(guild, room string)        { l.guild, l.room = guild, room }
 func (l *localStream) Close()                          { l.closed = true }
+func (l *localStream) Search(_, name, nonce string)    { l.searches = append(l.searches, name, nonce) }
 
 func localLive(t *testing.T, a *App) *localStream {
 	t.Helper()
@@ -316,7 +318,7 @@ func TestLiveStartupWatchdogAndRecovery(t *testing.T) {
 		t.Fatal("connection did not replace fallback polling")
 	}
 	a.OnLive(client.LiveEvent{Kind: "STOPPED", Reason: "READY size"}, true)
-	if !stream.closed || a.live.reason != "READY size" || a.liveStatus() != "Polling · 15s" {
+	if !stream.closed || a.live.reason != "READY size" || a.liveStatus() != "Polling · 15 s" {
 		t.Fatal("lost terminal diagnostic")
 	}
 	a.move("connection")

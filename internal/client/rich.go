@@ -10,13 +10,37 @@ import (
 // values. No response markup, links, or component identifiers are executable.
 // https://docs.discord.com/developers/resources/message
 const (
+	FlagCrosspost      = 1 << 1
 	FlagSuppressEmbeds = 1 << 2
+	FlagEphemeral      = 1 << 6 // only this account sees it, and only until reload
+	FlagLoading        = 1 << 7 // the app is still thinking
+	FlagVoice          = 1 << 13
 	FlagHasSnapshot    = 1 << 14
 	FlagComponentsV2   = 1 << 15
 )
 
 type Member struct {
 	Nick string `json:"nick,omitempty"`
+}
+
+// Activity is an invitation to join what someone is playing or hearing. The
+// application beside it in the post says what that is.
+type Activity struct {
+	Type int    `json:"type,omitempty"`
+	Name string `json:"name_override,omitempty"`
+}
+
+type Call struct {
+	Participants []string   `json:"participants,omitempty"`
+	Ended        *time.Time `json:"ended_timestamp,omitempty"`
+}
+
+// Interaction says which command an app is answering, and for whom.
+type Interaction struct {
+	Type    int    `json:"type,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Command int    `json:"command_type,omitempty"` // 4 launches an Activity
+	User    *User  `json:"user,omitempty"`
 }
 
 type Reference struct {

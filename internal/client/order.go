@@ -4,14 +4,19 @@ import (
 	"encoding/binary"
 	"errors"
 	"strconv"
+	"unicode/utf8"
 )
+
+// Place is the language and tz database zone the account uses on Discord.
+type Place struct{ Locale, Zone string }
 
 // OrderedGuilds gets the current memberships, which are NOT in sidebar order.
 // Settings are a read-only hint: never restore a departed guild from the cache
-// or discard fresh memberships just because settings are unavailable.
-func (c *Client) OrderedGuilds(previous []Item) ([]Item, error) {
+// or discard fresh memberships just because settings are unavailable. The same
+// settings fill in place, for a caller that wants it; nil asks for none.
+func (c *Client) OrderedGuilds(previous []Item, place *Place) ([]Item, error) {
 	guilds, err := c.Guilds()
-	if err != nil || len(guilds) < 2 {
+	if err != nil || len(guilds) < 2 && place == nil {
 		return guilds, err
 	}
 	var reply struct {
@@ -25,6 +30,9 @@ func (c *Client) OrderedGuilds(previous []Item) ([]Item, error) {
 	var order guildOrder
 	if err == nil {
 		order = decodeGuildOrder(reply.Settings)
+		if place != nil {
+			*place = decodePlace(reply.Settings)
+		}
 	}
 	return order.apply(guilds, previous), nil
 }
@@ -94,6 +102,34 @@ func decodeGuildOrder(settings []byte) guildOrder {
 		return guildOrder{} // never apply a partially parsed layout
 	}
 	return order
+}
+
+// PreloadedUserSettings.localization (12) -> locale (1) and timezone_name (3),
+// each a StringValue. The numeric offset beside them is not used: it does not
+// know about daylight saving.
+func decodePlace(settings []byte) (p Place) {
+	text := func(dst *string) func(tag, wire int, field []byte) bool {
+		return func(tag, wire int, field []byte) bool {
+			if tag == 1 && wire == 2 && len(field) <= 64 && utf8.Valid(field) {
+				*dst = string(field)
+			}
+			return true
+		}
+	}
+	if !settingsFields(settings, func(tag, wire int, field []byte) bool {
+		return tag != 12 || wire == 2 && settingsFields(field, func(tag, wire int, field []byte) bool {
+			switch tag {
+			case 1:
+				return wire == 2 && settingsFields(field, text(&p.Locale))
+			case 3:
+				return wire == 2 && settingsFields(field, text(&p.Zone))
+			}
+			return true
+		})
+	}) {
+		return Place{}
+	}
+	return p
 }
 
 func appendGuildIDs(dst *[]uint64, wire int, field []byte) bool {

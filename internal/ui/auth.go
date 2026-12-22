@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -17,7 +18,7 @@ func (a *App) clearAuth() {
 }
 
 func (a *App) restartLogin() {
-	a.api.Close()
+	a.closeClient()
 	a.clearAuth()
 	a.move("login")
 	a.full = true
@@ -26,7 +27,7 @@ func (a *App) restartLogin() {
 func (a *App) cancelLogin() {
 	a.restartLogin()
 	if a.reauth {
-		a.reauth, a.offline = false, true
+		a.reauth, a.offline, a.lost = false, true, false
 		a.move("guilds")
 		a.notice = "Offline copy. Sync to sign in again."
 	}
@@ -37,6 +38,7 @@ func (a *App) expiredSession() {
 	a.reauth = a.vault != nil
 	if !a.reauth {
 		a.db = empty()
+		a.settle()
 	}
 	a.restartLogin()
 	a.notice = "Session expired. Sign in again."
@@ -61,9 +63,9 @@ func (a *App) sendSMS() {
 	if a.busy != "" || a.method != client.SMS || !a.pending.SMS {
 		return
 	}
-	api, attempt := a.api, a.pending
+	attempt := a.pending
 	a.diag = ""
-	a.work("Requesting SMS…", func() func() {
+	a.write("Requesting SMS…", "Stopped waiting. A code may still arrive.", func(_ context.Context, api *client.Client) func() {
 		err := api.SendSMS(attempt)
 		return func() {
 			if err != nil {
@@ -81,7 +83,7 @@ func (a *App) signIn() {
 	if a.busy != "" || (a.screen != "login" && a.screen != "code") {
 		return
 	}
-	api, attempt, method := a.api, a.pending, a.method
+	attempt, method := a.pending, a.method
 	account, password, code := strings.TrimSpace(a.login), a.secret, a.code
 	stage, label := "Login", "Signing in…"
 	a.diag = ""
@@ -105,8 +107,12 @@ func (a *App) signIn() {
 		}
 		a.edit("")
 	}
+	if !a.online() {
+		a.notice = client.ErrNoNetwork.Error() // What was typed stays.
+		return
+	}
 	a.secret, a.code = "", ""
-	a.work(label, func() func() {
+	a.write(label, "Stopped waiting. Discord may have received the sign-in.", func(_ context.Context, api *client.Client) func() {
 		var result client.Login
 		var err error
 		if method == "" {
@@ -154,7 +160,7 @@ func (a *App) authFailure(stage string, err error) {
 		return
 	}
 	// The client only returns local, sanitized diagnostics, never response text.
-	a.diag, a.notice = stage, err.Error()
+	a.diag, a.notice = stage, explain(err)
 	if issue != nil {
 		a.diag = issue.Ref
 		if stage == "MFA" && issue.Ref == "MFA · 60008" {
@@ -170,7 +176,7 @@ func (a *App) authFailure(stage string, err error) {
 			}
 		}
 	}
-	if stage == "MFA" && a.method == client.Backup && errors.Is(err, client.ErrOffline) {
+	if stage == "MFA" && a.method == client.Backup && err == client.ErrOffline {
 		a.notice = "Connection lost. This backup code may have been used."
 	}
 	if stage == "Login" {
@@ -184,9 +190,8 @@ func (a *App) checkAccount() {
 	if a.busy != "" || a.screen != "sessionCheck" || a.verifiedSession == "" {
 		return
 	}
-	api := a.api
 	a.diag = ""
-	a.work("Checking session…", func() func() {
+	a.read("Checking session…", func(_ context.Context, api *client.Client) func() {
 		id, err := api.CheckSession()
 		return func() {
 			if err != nil {
@@ -202,6 +207,7 @@ func (a *App) checkAccount() {
 				return
 			}
 			a.db = empty()
+			a.settle()
 			a.db.AccountID, a.db.Session = id, a.verifiedSession
 			a.clearAuth()
 		}
@@ -210,13 +216,14 @@ func (a *App) checkAccount() {
 
 func (a *App) checkScreen() {
 	a.icon("lock", 536, 330, 83, black)
-	a.center(536, 542, -49, "Confirm your session", black)
+	a.center(536, 542, -49, tr("Confirm your session"), black)
 	a.authFeedback(675)
 	if a.busy == "" {
-		a.center(536, 851, 31, "Retry checks the session without sending another code.", secondary)
-		a.pill(204, 951, 664, 106, "Retry check", true, a.checkAccount)
-		a.pill(204, 1091, 664, 106, "Cancel sign-in", false, a.cancelLogin)
+		a.center(536, 851, 31, tr("Retry checks the session without sending another code."), secondary)
+		a.pill(204, 951, 664, 106, tr("Retry check"), true, a.checkAccount)
 	}
+	a.pill(204, 1091, 664, 106, tr("Cancel sign-in"), false, a.cancelLogin)
+	a.flag(leaves)
 }
 
 func (a *App) remember(save bool) {
@@ -238,6 +245,7 @@ func (a *App) remember(save bool) {
 			return
 		}
 		a.db = next
+		a.settle()
 	} else if save {
 		a.returnTo = "remember"
 		a.move("save")

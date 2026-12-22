@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"image"
 	"path/filepath"
@@ -24,6 +25,9 @@ type history struct {
 	// Layout is derived from the messages; never serialize it into the vault.
 	cards []chatLine
 	pages []chatPage
+	view  []client.Message // what cards and pages describe; see posts
+	// Posts only this account can see. They exist for this visit alone.
+	private []client.Message
 }
 type library struct {
 	Session   string
@@ -47,6 +51,20 @@ type library struct {
 	NoMentionAlerts bool `json:",omitempty"`
 	NoBanner        bool `json:",omitempty"`
 	NoAlertText     bool `json:",omitempty"`
+	// The typing line is shown and shared unless switched off. A reply
+	// notifies its author only if switched on.
+	NoTyping    bool `json:",omitempty"`
+	QuietTyping bool `json:",omitempty"`
+	PingReplies bool `json:",omitempty"`
+	// Zone is a time zone chosen by hand; Home is what the account uses.
+	Zone  string            `json:",omitempty"`
+	Home  home              `json:",omitzero"`
+	Roles map[string]string `json:",omitempty"` // names of roles a post mentioned
+}
+
+type home struct {
+	Locale string `json:",omitempty"`
+	Zone   string `json:",omitempty"`
 }
 
 func empty() library { return library{Rooms: map[string][]client.Item{}, Books: map[string]*history{}} }
@@ -141,6 +159,23 @@ type App struct {
 	login, secret, code, pass, confirm string
 	keyState
 	interactionState
+	composer
+	sheet                       sheetState
+	command                     commandState
+	awaiting                    *awaited
+	chores                      choreList
+	typing                      []typist
+	sharedTyping                time.Time
+	place                       place
+	zonePage                    int
+	detailFrom, optionsFrom     string // where Back leads
+	appsFrom                    string
+	cmds                        map[string][]client.Command // see commandScope
+	guilds                      map[string]*client.Guild    // nil for one that did not answer
+	otherRooms                  map[string]string
+	wantRoles                   string // a server whose role names a post needs
+	unnamed                     []string
+	tapped                      image.Point
 	modalValue                  string
 	mediaTitle                  string
 	revealed                    bool
@@ -150,13 +185,19 @@ type App struct {
 	archive                     *history
 	cursors                     []string
 	selected                    client.Message
-	reply, draft                string
 	photo                       *image.Gray
 	imageFrom                   string
 	notice, busy                string
 	offline, hidden, quit, full bool
+	lost                        bool // offline because a request got no answer
 	turns                       int
 	Ready                       chan func()
+	// See task.go. busy is the running task's label, "" for none.
+	task, finishing *task
+	ended           chan struct{} // closed when the latest job lets go of its client
+	held            *held
+	// Online reports whether the device has a network; nil if unknown.
+	Online func() bool
 	// OpenLink shows an http(s) address in the device browser and returns
 	// once it is in front. Nil where there is none; the button is not drawn.
 	OpenLink func(string) error
@@ -171,7 +212,9 @@ func New(assetDir, path string) (*App, error) {
 		return nil, err
 	}
 	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
+	p.names, p.me = a.nameOf, func() string { return a.db.AccountID }
 	a.startLive = func(c *client.Client) liveStream { return c.StartLive() }
+	a.loadLanguage(filepath.Dir(path))
 	a.shots = shotState{dir: filepath.Join(filepath.Dir(path), "screenshots"), stale: true}
 	if err := a.initKeyboard(assetDir); err != nil {
 		return nil, err
@@ -186,6 +229,7 @@ func (a *App) Clean() bool { full := a.full; a.full = false; return full }
 func (a *App) Hide(hide bool) {
 	a.hidden = hide
 	if hide {
+		a.suspend()
 		a.pauseLive()
 		a.pics.cancel()
 		a.secret, a.code, a.pass, a.confirm = "", "", "", ""
@@ -196,7 +240,11 @@ func (a *App) Hide(hide bool) {
 	}
 }
 func (a *App) Interval() time.Duration {
-	if a.hidden || a.busy != "" || a.screen != "messages" || a.page != 0 || a.archive != nil || a.offline || a.live.connected {
+	if a.hidden || a.busy != "" || a.held != nil || !a.latest() || a.live.connected {
+		return 0
+	}
+	// Without Live nothing else would notice that the connection is back.
+	if a.offline && !(a.lost && a.db.NoLive) {
 		return 0
 	}
 	return a.pollPeriod()
@@ -206,27 +254,10 @@ func (a *App) Tick() {
 		a.load(false, true)
 	}
 }
-func (a *App) Tap(x, y int) {
-	if a.busy != "" || a.hidden {
-		if a.busy == "auto" {
-			a.notice = "Refreshing…  ·  Please wait"
-		}
-		return
-	}
-	if a.notice != "" && (a.screen == "messages" && y >= 1200 && y < 1300 || !a.searching && (a.screen == "guilds" || a.screen == "channels") && y >= 1312) {
-		a.notice = ""
-		return
-	}
-	for _, b := range a.buttons {
-		if image.Pt(x, y).In(b.r) {
-			a.notice = ""
-			b.run()
-			return
-		}
-	}
-}
 func (a *App) move(screen string) {
 	a.pics.cancel()
+	a.drop() // Only a read can still be running here; see Tap.
+	a.held = nil
 	a.screen = screen
 	a.notice = ""
 	if screen == "messages" {
@@ -241,12 +272,6 @@ func (a *App) move(screen string) {
 	}
 }
 
-// Only the event loop mutates UI state. While a request runs we still
-// service exposures and WM close, but do not start another transaction.
-func (a *App) work(label string, job func() func()) {
-	a.busy = label
-	go func() { done := job(); a.Ready <- func() { a.busy = ""; done() } }()
-}
 func (a *App) save() {
 	a.live.saveDue = nil
 	if a.vault != nil {
@@ -255,17 +280,39 @@ func (a *App) save() {
 		}
 	}
 }
+
+// explain words an error for the status line. The two with a number in them
+// are put together here; the others are fixed text, translated when shown.
+func explain(e error) string {
+	var wait client.WaitError
+	var status client.StatusError
+	switch {
+	case errors.As(e, &wait):
+		return trf("Rate limit. Wait %d s.", wait.Seconds)
+	case errors.As(e, &status):
+		return trf("Discord refused request (HTTP %d).", status.Code)
+	}
+	return e.Error()
+}
 func (a *App) fail(e error) {
-	a.notice = e.Error()
+	a.notice = explain(e)
 	if errors.Is(e, client.ErrOffline) {
-		a.offline = true
+		a.offline, a.lost = true, true
+		if t := a.finishing; t != nil && t.kind == reads {
+			switch {
+			case t.quiet():
+				a.notice = "" // The header and the status say it already.
+			case !a.online():
+				a.hold(t.again) // Wi-Fi went away underneath it.
+			}
+		}
 	}
 	if errors.Is(e, client.ErrExpired) {
 		a.expiredSession()
 		return
 	}
 	if errors.Is(e, client.ErrDenied) {
-		a.offline = true
+		a.offline, a.lost = true, false
 	}
 }
 func (a *App) storage(create bool) {
@@ -281,14 +328,15 @@ func (a *App) storage(create bool) {
 	a.pass = ""
 	a.confirm = ""
 	a.edit("")
-	a.work("Opening secure storage…", func() func() {
+	path, db := a.path, a.db
+	a.local("Opening secure storage…", func() func() {
 		var v *vault.Vault
 		var err error
 		var data library
 		if create {
-			v, err = vault.Create(a.path, pass, a.db)
+			v, err = vault.Create(path, pass, db)
 		} else {
-			v, err = vault.Open(a.path, pass, &data)
+			v, err = vault.Open(path, pass, &data)
 		}
 		return func() {
 			if err != nil {
@@ -314,8 +362,9 @@ func (a *App) storage(create bool) {
 					}
 				}
 				client.SortDMs(inbox)
+				a.settle()
 				a.api = a.newClient(data.Session)
-				a.offline = true
+				a.offline, a.lost = true, false
 				a.move("guilds")
 				if data.UnlockOffline {
 					a.notice = "Local copy. Tap Sync to refresh."
@@ -347,12 +396,13 @@ func (a *App) forget() {
 	// but one that cannot be deleted must not keep the session in memory.
 	left := clearShots(a.shots.dir) != nil
 	a.shots.erased++
-	a.api.Close()
+	a.closeClient()
 	a.resetViews()
 	a.api = a.newClient("")
 	a.clearAuth()
 	a.reauth = false
 	a.db = empty()
+	a.settle()
 	a.vault = nil
 	a.move("login")
 	if left {
@@ -376,8 +426,10 @@ func (a *App) resetViews() {
 	a.revealed = false
 	a.photo = nil
 	a.archive, a.cursors = nil, nil
-	a.draft = ""
-	a.reply = ""
+	a.composer, a.sheet, a.command = composer{}, sheetState{}, commandState{}
+	a.awaiting, a.chores, a.typing = nil, choreList{}, nil
+	a.cmds, a.guilds, a.otherRooms = nil, nil, nil
+	a.wantRoles, a.unnamed = "", nil
 	a.server = client.Item{}
 	a.room = client.Item{}
 	a.index = 0
@@ -389,8 +441,8 @@ func (a *App) resetViews() {
 }
 func (a *App) logout() {
 	a.pauseLive()
-	a.work("Signing out…", func() func() {
-		err := a.api.Logout()
+	a.write("Signing out…", "Stopped waiting. Discord may have signed out this session.", func(_ context.Context, api *client.Client) func() {
+		err := api.Logout()
 		return func() {
 			if err != nil && !errors.Is(err, client.ErrExpired) {
 				a.fail(err)
@@ -405,27 +457,35 @@ func (a *App) servers() {
 	// while the stored session is still valid, never during offline unlock.
 	bindAccount := a.vault != nil && a.db.AccountID == ""
 	previous := a.db.Servers
+	var place *client.Place
+	if a.needsHome() {
+		place = new(client.Place)
+	}
 	a.live.guilds = false
-	a.work("Loading servers…", func() func() {
+	owed := func() { a.live.guilds = true }
+	a.fetch(task{label: "Loading servers…", owed: owed}, func(_ context.Context, api *client.Client) func() {
 		var id string
 		if bindAccount {
 			var err error
-			id, err = a.api.CheckSession()
+			id, err = api.CheckSession()
 			if err != nil {
 				return func() { a.fail(err) }
 			}
 		}
-		rows, err := a.api.OrderedGuilds(previous)
+		rows, err := api.OrderedGuilds(previous, place)
 		return func() {
 			if err != nil {
 				a.fail(err)
 				return
 			}
-			a.offline = false
+			a.offline, a.live.guilds = false, false
 			if bindAccount {
 				a.db.AccountID = id
 			}
 			a.db.Servers = rows
+			if place != nil {
+				a.learnHome(*place)
+			}
 			a.index, a.selectedServerPage = 0, 0
 			a.save()
 		}
@@ -433,11 +493,13 @@ func (a *App) servers() {
 }
 func (a *App) channels() {
 	guild := a.server.ID
+	var owed func()
 	if guild == "dm" {
 		a.live.dms = false
+		owed = func() { a.live.dms = true }
 	}
-	a.work("Loading channels…", func() func() {
-		rows, err := a.api.Channels(guild)
+	a.fetch(task{label: "Loading channels…", owed: owed}, func(_ context.Context, api *client.Client) func() {
+		rows, others, err := api.Rooms(guild)
 		return func() {
 			if err != nil {
 				if errors.Is(err, client.ErrDenied) {
@@ -448,8 +510,11 @@ func (a *App) channels() {
 				return
 			}
 			a.offline = false
+			if guild == "dm" {
+				a.live.dms = false
+			}
 			a.index = 0
-			a.db.directory(guild, rows)
+			a.learnRooms(guild, rows, others)
 			a.save()
 		}
 	})
@@ -462,8 +527,37 @@ func (a *App) choose(row client.Item) {
 	a.enter(row)
 }
 
+// learnRooms takes in a server's channel list, or that of the DMs.
+func (a *App) learnRooms(guild string, rows []client.Item, others map[string]string) {
+	a.db.directory(guild, rows)
+	if guild != "dm" {
+		a.otherRooms = others
+	}
+	for _, row := range rows {
+		if row.ID == a.room.ID {
+			a.room = row // What this account may do there can have changed.
+		}
+	}
+}
+
+// leaveRoom drops what belonged to one visit of a conversation.
+func (a *App) leaveRoom() {
+	if h := a.db.Books[a.room.ID]; h != nil && h.private != nil {
+		h.private, h.pages, h.cards = nil, nil, nil
+	}
+	a.typing, a.awaiting = nil, nil
+	a.never("typing")
+	a.never("answer")
+	a.never("advice")
+	a.sharedTyping = time.Time{}
+	a.composer, a.command = composer{}, commandState{}
+}
+
 // enter opens a conversation of the current server from any screen.
 func (a *App) enter(row client.Item) {
+	if a.room.ID != row.ID {
+		a.leaveRoom()
+	}
 	a.searching = false
 	a.live.misses = 0
 	a.live.readPaused = false
@@ -508,12 +602,15 @@ func (a *App) load(older, automatic bool) {
 	if older && len(h.Messages) > 0 {
 		before = h.Messages[len(h.Messages)-1].ID
 	}
-	label := "Refreshing…"
-	if automatic {
-		label = "auto"
+	t := task{label: "Refreshing…"}
+	if !older {
+		t.owed = func() { a.live.stale = true }
 	}
-	a.work(label, func() func() {
-		rows, err := a.api.History(id, before)
+	if automatic {
+		t.label = "auto"
+	}
+	a.fetch(t, func(_ context.Context, api *client.Client) func() {
+		rows, err := api.History(id, before)
 		return func() {
 			if err != nil {
 				if errors.Is(err, client.ErrDenied) {
@@ -531,7 +628,7 @@ func (a *App) load(older, automatic bool) {
 			}
 			if !older {
 				a.live.misses = 0
-				a.live.readPaused = false
+				a.live.readPaused, a.live.stale = false, false
 				if a.live.reason == "REST history" {
 					a.live.reason = ""
 				}
@@ -581,8 +678,8 @@ func (a *App) browse(older bool) {
 			return
 		}
 	}
-	a.work("Loading history…", func() func() {
-		rows, err := a.api.History(id, trail[len(trail)-1])
+	a.read("Loading history…", func(_ context.Context, api *client.Client) func() {
+		rows, err := api.History(id, trail[len(trail)-1])
 		return func() {
 			if err != nil {
 				a.fail(err)
@@ -607,32 +704,11 @@ func (a *App) browse(older bool) {
 	})
 }
 
-func (a *App) post() {
-	text, id, reply := a.draft, a.room.ID, a.reply
-	a.work("Sending…", func() func() {
-		m, e := a.api.Send(id, text, reply)
-		return func() {
-			if e != nil {
-				a.fail(e)
-				if e == client.ErrOffline {
-					a.notice = "Send uncertain. Check history before retry."
-				}
-				return
-			}
-			a.draft = ""
-			a.reply = ""
-			a.page, a.archive, a.cursors = 0, nil, nil
-			a.offline = false
-			a.move("messages")
-			h := a.book()
-			h.insert(m)
-			if a.server.ID == "dm" {
-				client.BumpDM(a.db.Rooms["dm"], id, m.ID)
-			}
-			a.save()
-		}
-	})
-}
+const (
+	sendUncertain = "Send uncertain. Check history before retry."
+	unconfirmed   = "Stopped waiting. It may still have gone through."
+)
+
 func (a *App) reaction(emoji string) {
 	id := a.room.ID
 	m := a.selected
@@ -642,8 +718,8 @@ func (a *App) reaction(emoji string) {
 			add = !r.Me
 		}
 	}
-	a.work("Updating reaction…", func() func() {
-		err := a.api.React(id, m.ID, emoji, add)
+	a.write("Updating reaction…", unconfirmed, func(_ context.Context, api *client.Client) func() {
+		err := api.React(id, m.ID, emoji, add)
 		return func() {
 			if err != nil {
 				a.fail(err)
@@ -671,13 +747,7 @@ func (a *App) reaction(emoji string) {
 			}
 			m.Reactions = rr
 			a.selected = m
-			h := a.book()
-			h.pages = nil
-			for i := range h.Messages {
-				if h.Messages[i].ID == m.ID {
-					h.Messages[i] = m
-				}
-			}
+			a.replacePost(m)
 			a.save()
 		}
 	})
@@ -687,7 +757,11 @@ func (a *App) image() {
 	if !ok {
 		return
 	}
-	a.previewMedia(attachment, attachment.Filename)
+	title := attachment.Filename
+	if title == "Image preview" { // The client's own name for one without.
+		title = tr(title)
+	}
+	a.previewMedia(attachment, title)
 }
 func (a *App) previewMedia(attachment client.Attachment, title string) {
 	if !attachment.Allowed() {
@@ -695,8 +769,8 @@ func (a *App) previewMedia(attachment client.Attachment, title string) {
 		return
 	}
 	a.imageFrom = a.screen
-	a.work("Loading image…", func() func() {
-		im, err := a.api.Preview(attachment)
+	a.read("Loading image…", func(ctx context.Context, api *client.Client) func() {
+		im, err := api.Preview(ctx, attachment)
 		return func() {
 			if err != nil {
 				a.fail(err)

@@ -1,4 +1,4 @@
-# Discodle 0.3.9 · implementation notes
+# Discodle 0.4.0 · implementation notes
 
 ## Runtime
 
@@ -77,6 +77,22 @@ The picker lists regular `.png` files up to 4 MiB, newest first, and never follo
 
 A user then confirmed taking a screenshot and sending a picture with the installed 0.3.9 release and a real account. **Not checked:** a channel that refuses attachments, a real upload that times out, and other models or firmware. Once during testing the Kindle's X server crashed and took the stock interface with it. Two test builds had been open on top of each other, had received synthetic two-finger touches, and were killed together. The cause is unknown. It did not recur with one instance: not after synthetic touches, and not in two runs with real fingers and a normal exit.
 
+### Leaving, network and sleep (0.4.0)
+
+One job still runs at a time, but only a write or local file work holds up the page. A read is dropped when the reader leaves the page, starts something else or taps **Cancel**, and its request is cancelled with it. While a write runs, Back, **Close** and the status line end the wait and say that the outcome is unknown; it is never repeated. The power icon works in every state. See `internal/ui/task.go`.
+
+`internal/kindle/network.go` looks for a default route in `/proc/net`. Without one, a read the user asked for waits for it instead of running into a timeout, and a write is refused at once. Nothing turns Wi-Fi on. The difference between the boot clock and the monotonic clock tells how long the device slept. After a sleep, idle connections are dropped and the socket is opened again, since the old ones look alive but are not.
+
+### Language and time (0.4.0)
+
+The English text is the key of every translation (`lang.go`, `zh_tw.go`). `TestTranslation` collects these keys from the source and fails on a missing or unused entry, different format verbs or a character without a glyph. Text from Discord never passes through the catalog. Diagnostic labels stay as they are, so a report reads the same in every language.
+
+The time zone is the one chosen in the settings, else the Kindle's, else `timezone_name` in the account's preloaded settings, which are read with the server order. `internal/zone` reads names, offsets and POSIX rules; the zone data is linked into the program because a Kindle has none that can be relied on. The language follows the same order. The vault holds the zone; the language is also in a plain file, since the unlock page comes first.
+
+### People, commands and permissions (0.4.0)
+
+Profiles, server and channel details and pins are fetched when their page is opened and stay in memory. The channel list now keeps the permission bits; a list saved by an earlier version has none until the next sync, and then controls are shown as before. An app's private answer arrives on the Gateway session, is matched by the request's nonce, is shown until closed and never enters the vault. Commands are listed once per channel, when `/` is typed. The typing line uses one one-shot timer that exists only while someone types.
+
 ### Network and cache
 
 `internal/client` sets the API host in the binary, does not follow redirects, uses certificate verification and imports Go's fallback CA set. The timeout is 15 seconds per request, or 90 for a picture. Request headers, bodies, URLs and raw errors are not presented as diagnostics. An exhausted sign-in route does not block a separate factor route, but actual 429s pause API calls. An expired session stops authenticated calls until sign-in. No API action is replayed by an application retry loop.
@@ -95,6 +111,7 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 
 ## Verification record
 
+- 0.4.0: tests cover leaving during every kind of job, waiting for a network, waking, the order of time zones and languages, the full translation, line breaking, headings, slanted text and large emoji, editing, deleting and pinning with and without permission, the mention list and who it notifies, commands from the list to the private answer, profiles, info pages, pins and the typing line. All fictional pages were drawn in English and Traditional Chinese and checked for overlapping text. `go vet ./...`, `go test ./...` and the race detector (under WSL) passed, and the program builds and vets for ARMv7. **Not checked:** a Kindle, a real account, and the shape of real responses from the endpoints for profiles, commands and typing.
 - 0.3.9: gesture tests replay the timing and positions of touches recorded on a PW4, including the bounce, single-finger swipes and overlapping keys, plus rejected shapes, a contact whose lift was never reported and lost events. Client tests cover the multipart body, a refusal and invalid input that must not reach the network. UI tests cover what a capture saves, the screens that refuse, name collisions, the 300-picture bound, the picker, sending, deleting one or all, and erasing during a capture or with a file that cannot be deleted. `go vet ./...` and `go test ./...` passed natively, and the program builds and vets for ARMv7. The race detector still did not start on the build machine, and the emulated ARM and Xvfb runs were not repeated. On a PW4 with firmware 5.17.1.0.3 a person ran two rounds with an offline test build started over SSH: the gesture, one-finger swipes, two-finger taps, the picker, the preview, sending to a transport that answered from memory, deleting all, and exit. A saved picture matched an X screen dump of the same page apart from the clock times and the panel's 16 gray levels. A user then confirmed screenshots and sending with the installed release.
 - 0.3.8: loopback Gateway tests cover the [notification](#notifications-038) decision for DMs, group DMs, the account's own posts, `@silent` and ephemeral posts, mentions, `@everyone`, muted and timed-muted conversations, the **Nothing** level, a settings change from another device, a 700-override row on the streaming path and the account ID in a large READY. UI tests cover the banner and its tap guard, waiting while composing, expiry, collapsing, the 14-entry bound, the counts, the list, the four switches, opening a cached DM, fetching a directory for a mention and refusing an unlisted channel. `go vet ./...` and `go test ./...` passed natively, and the program builds and vets for ARMv7. The race detector did not start on the build machine (ThreadSanitizer could not allocate), and the emulated ARM and Xvfb runs were not repeated. No device and no live account was involved.
 - 0.3.7: unit tests cover the manager address, hide-before-start ordering, restore on a failed or missing browser, one session at a time, event pacing, and the link page's button, busy state, failure notice and stale results. The [browser hand-off](#kindle-browser-hand-off-037) ran on a PW4 with firmware 5.17.1.0.3 over SSH, using synthetic taps and example pages. A user confirmed a real link and the return with the installed release. The race detector and the Xvfb display test were not rerun for this release.

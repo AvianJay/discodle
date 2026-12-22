@@ -21,11 +21,11 @@ func TestClickAndSelect(t *testing.T) {
 	c := scripted(t, session,
 		exchange{method: "POST", url: endpoint, status: 204, payload: `{"type":3,"channel_id":"7","guild_id":"3","message_id":"48","message_flags":32768,"application_id":"79","data":{"component_type":2,"custom_id":"open"}}`},
 		exchange{method: "POST", url: endpoint, status: 204, payload: `{"type":3,"channel_id":"7","message_id":"48","message_flags":32768,"application_id":"79","session_id":"window","nonce":"corr","data":{"component_type":3,"custom_id":"when","values":["tomorrow"]}}`})
-	if c.Interact("3", "7", m, button, nil) != nil {
+	if c.Interact("3", "7", m, button, nil, "", "") != nil {
 		t.Fatal("button failed")
 	}
 	m.GuildID = ""
-	if c.interact("dm", "7", m, menu, []string{"tomorrow"}, "window", "corr") != nil {
+	if c.Interact("dm", "7", m, menu, []string{"tomorrow"}, "window", "corr") != nil {
 		t.Fatal("DM selection failed")
 	}
 }
@@ -34,11 +34,11 @@ func TestLocalActionChecks(t *testing.T) {
 	m, button, menu := interactionMessage()
 	c := scripted(t, session)
 	for _, vals := range [][]string{nil, {"not_present"}, {"today", "today"}, {"tomorrow", "today", "today"}} {
-		if c.Interact("3", "7", m, menu, vals) == nil {
+		if c.Interact("3", "7", m, menu, vals, "", "") == nil {
 			t.Fatal("invalid menu choice submitted")
 		}
 	}
-	if c.Interact("3", "8", m, button, nil) == nil || c.Interact("3", "7", m, button, []string{"bad"}) == nil || c.Interact("4", "7", m, button, nil) == nil {
+	if c.Interact("3", "8", m, button, nil, "", "") == nil || c.Interact("3", "7", m, button, []string{"bad"}, "", "") == nil || c.Interact("4", "7", m, button, nil, "", "") == nil {
 		t.Fatal("invalid interaction context accepted")
 	}
 	if m.CanInteract(Component{Type: 2, Style: 1, CustomID: "invented"}) {
@@ -91,7 +91,6 @@ const formJSON = `{"id":"9","channel_id":"7","guild_id":"3","custom_id":"signup"
 	{"type":1,"components":[{"type":4,"style":2,"required":false,"min_length":3,"label":"Notes","custom_id":"notes"}]}]}`
 
 func TestModalSubmission(t *testing.T) {
-	m, _, _ := interactionMessage()
 	var modal Modal
 	if json.Unmarshal([]byte(formJSON), &modal) != nil {
 		t.Fatal("modal JSON")
@@ -107,16 +106,16 @@ func TestModalSubmission(t *testing.T) {
 			{"type":1,"components":[{"type":4,"custom_id":"notes","value":""}]}
 		]}}`})
 	fields := map[string]string{"name": "小貓", "notes": ""}
-	if c.SubmitModal("3", "7", m, modal, fields) != nil {
+	if c.SubmitForm("3", "7", "79", modal, fields, "", "") != nil {
 		t.Fatal("submission failed")
 	}
 	for _, f := range []map[string]string{{"name": "A"}, {"name": "", "notes": ""}, {"name": "🐈🐈🐈🐈", "notes": ""}, {"name": "A", "notes": "ab"}} {
-		if c.SubmitModal("3", "7", m, modal, f) == nil {
+		if c.SubmitForm("3", "7", "79", modal, f, "", "") == nil {
 			t.Fatal("invalid fields submitted")
 		}
 	}
 	modal.Application.ID = "999"
-	if c.SubmitModal("3", "7", m, modal, fields) == nil {
+	if c.SubmitForm("3", "7", "79", modal, fields, "", "") == nil {
 		t.Fatal("different recipient")
 	}
 	modal.Components[1].Component.Type = 19

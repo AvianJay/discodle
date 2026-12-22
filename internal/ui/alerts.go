@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"fmt"
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +52,8 @@ func (a *App) reading(channel string) bool {
 		return false
 	}
 	switch a.screen {
-	case "messages", "compose", "detail", "photo", "actions", "poll", "modal", "modalEdit", "link", "pictures", "picture":
+	case "messages", "compose", "detail", "photo", "actions", "poll", "modal", "modalEdit", "link", "pictures", "picture",
+		"post", "deletePost", "profile", "info", "pins", "command", "argument", "choice", "apps":
 		return true
 	}
 	return false
@@ -71,12 +72,18 @@ func clip(s string, n int) string {
 // One line of plain text: mentions and emoji resolved from the post itself,
 // spoilers hidden, markup characters dropped.
 func (a *App) plain(m *client.Message) string {
-	s := clip(strings.Join(strings.Fields(messageText(*m)), " "), 480)
 	var b strings.Builder
-	for _, part := range a.inline(m, s, 0) {
-		b.WriteString(part.text)
+	for _, part := range blocks(clip(messageText(*m), 900), textSize) {
+		b.WriteByte(' ')
+		if part.code {
+			b.WriteString(part.text)
+			continue
+		}
+		for _, run := range a.inline(m, part.text, 0) {
+			b.WriteString(run.text)
+		}
 	}
-	return clip(b.String(), 240)
+	return clip(strings.Join(strings.Fields(b.String()), " "), 300)
 }
 
 func (a *App) placeName(al alert) string {
@@ -87,9 +94,9 @@ func (a *App) placeName(al alert) string {
 			}
 		}
 		if al.group {
-			return "Group message"
+			return tr("Group message")
 		}
-		return "Direct message"
+		return tr("Direct message")
 	}
 	place := ""
 	for _, row := range a.db.Rooms[al.guild] {
@@ -106,7 +113,7 @@ func (a *App) placeName(al alert) string {
 		}
 	}
 	if place == "" {
-		return "Server mention"
+		return tr("Server mention")
 	}
 	return place
 }
@@ -214,11 +221,11 @@ func (a *App) alertText(al alert, hide bool) string {
 	}
 	switch {
 	case al.count > 1:
-		return fmt.Sprintf("%d new messages", al.count)
+		return trf("%d new messages", al.count)
 	case al.mention && al.guild != "":
-		return "Mentioned you"
+		return tr("Mentioned you")
 	}
-	return "New message"
+	return tr("New message")
 }
 
 // A count on a white halo, so it stays legible over artwork and gray tiles.
@@ -291,6 +298,7 @@ func (a *App) drawBanner() {
 			a.alerts.banner, a.alerts.due = "", nil
 		}
 	})
+	a.flag(free) // It lies on top of Back, which must stay within reach.
 	a.hit(0, 0, 946, bannerHeight, func() {
 		if !time.Now().Before(a.alerts.ready) {
 			a.openAlert(open)
@@ -314,15 +322,7 @@ func (a *App) ExpireBanner() bool {
 // out threads and age-restricted channels.
 func (a *App) openAlert(al alert) {
 	a.alerts.banner, a.alerts.due = "", nil
-	server := dmHome
-	if al.guild != "" {
-		server = client.Item{ID: al.guild, Name: "Server"}
-		for _, s := range a.db.Servers {
-			if s.ID == al.guild {
-				server = s
-			}
-		}
-	}
+	server := a.serverNamed(al.guild)
 	enter := func(rows []client.Item) bool {
 		for _, row := range rows {
 			if row.ID != al.channel {
@@ -336,7 +336,7 @@ func (a *App) openAlert(al alert) {
 			a.selected = client.Message{}
 			a.interactionState = interactionState{}
 			a.modalValue, a.photo = "", nil
-			a.draft, a.reply = "", ""
+			a.composer = composer{}
 			a.enter(row)
 			return true
 		}
@@ -345,15 +345,15 @@ func (a *App) openAlert(al alert) {
 	if enter(a.db.Rooms[server.ID]) {
 		return
 	}
-	a.work("Opening…", func() func() {
-		rows, err := a.api.Channels(server.ID)
+	a.read("Opening…", func(_ context.Context, api *client.Client) func() {
+		rows, others, err := api.Rooms(server.ID)
 		return func() {
 			if err != nil {
 				a.fail(err)
 				return
 			}
 			a.offline = false
-			a.db.directory(server.ID, rows)
+			a.learnRooms(server.ID, rows, others)
 			a.save()
 			if !enter(rows) {
 				a.clearAlert(al.channel)
@@ -377,7 +377,7 @@ func (a *App) openNotify(back string) {
 
 func (a *App) alertsView() {
 	s := &a.alerts
-	a.top("Notifications", "settings", func() { a.move(s.back) }, func() { a.openNotify("alerts") })
+	a.top(tr("Notifications"), "settings", func() { a.move(s.back) }, func() { a.openNotify("alerts") })
 	pages := max(1, (len(s.list)+alertRows-1)/alertRows)
 	s.page = min(s.page, pages-1)
 	rows := s.list[s.page*alertRows : min(len(s.list), (s.page+1)*alertRows)]
@@ -387,7 +387,7 @@ func (a *App) alertsView() {
 		if al.count > 1 {
 			a.badge(margin+84, y+32, al.count)
 		}
-		stamp := al.posted.Local().Format("15:04")
+		stamp := clock(al.posted)
 		a.label(1030-a.width(stamp, 26), y+45, 26, stamp, secondary)
 		a.text(158, y+47, -35, a.fit(al.who.Display(), -35, 760))
 		kind := "chat"
@@ -404,19 +404,17 @@ func (a *App) alertsView() {
 	}
 	if len(s.list) == 0 {
 		a.icon("bell", 536, 520, 104, secondary)
-		a.center(536, 664, -42, "No new notifications", black)
-		caption := []string{"Direct messages and mentions appear here", "while Discodle is open."}
+		a.center(536, 664, -42, tr("No new notifications"), black)
+		caption := tr("Direct messages and mentions appear here while Discodle is open.")
 		switch {
 		case a.db.NoLive:
-			caption = []string{"Live updates are off. Turn them on under", "Settings → Connection & updates."}
+			caption = tr("Live updates are off. Turn them on under Settings → Connection & updates.")
 		case a.db.NoDMAlerts && a.db.NoMentionAlerts:
-			caption = []string{"Notifications are off.", "Tap the gear to choose what notifies you."}
+			caption = tr("Notifications are off. Tap the gear to choose what notifies you.")
 		}
-		for i, line := range caption {
-			a.center(536, 733+i*48, 31, line, secondary)
-		}
+		a.paragraph(536, 733, 31, 48, 640, caption, secondary)
 	} else {
-		a.pill(283, 1204, 506, 92, "Clear all", false, a.clearAlerts)
+		a.pill(283, 1204, 506, 92, tr("Clear all"), false, a.clearAlerts)
 	}
 	var prev, next func()
 	if s.page > 0 {
@@ -426,7 +424,7 @@ func (a *App) alertsView() {
 		next = func() { s.page++; a.move("alerts") }
 	}
 	a.fill(margin, 1312, space, 2, light)
-	info := fmt.Sprintf("%d / %d", s.page+1, pages)
+	info := fmtPages(s.page, pages)
 	if a.db.Session != "" {
 		info = a.liveStatus() + "   ·   " + info
 	}
@@ -436,38 +434,38 @@ func (a *App) alertsView() {
 func (a *App) alertSummary() string {
 	var on []string
 	if !a.db.NoDMAlerts {
-		on = append(on, "Direct messages")
+		on = append(on, tr("Direct messages"))
 	}
 	if !a.db.NoMentionAlerts {
-		on = append(on, "Mentions")
+		on = append(on, tr("Mentions"))
 	}
 	switch {
 	case len(on) == 0:
-		return "Off"
+		return tr("Off")
 	case a.db.NoLive:
-		return "Needs Live updates"
+		return tr("Needs Live updates")
 	}
 	return strings.Join(on, "  ·  ")
 }
 
 func (a *App) notifySettings() {
-	a.top("Notification settings", "", func() { a.move(a.alerts.prefsBack) }, nil)
-	status := "Notifying while Live is connected"
+	a.top(tr("Notification settings"), "", func() { a.move(a.alerts.prefsBack) }, nil)
+	status := tr("Notifying while Live is connected")
 	switch {
 	case a.db.NoLive:
-		status = "Live updates are off  ·  nothing can notify"
+		status = tr("Live updates are off  ·  nothing can notify")
 	case !a.live.connected:
-		status = a.liveStatus() + "  ·  waiting for Live"
+		status = a.liveStatus() + "  ·  " + tr("waiting for Live")
 	}
 	a.label(margin, 220, -29, a.fit(status, -29, space), secondary)
-	a.settingSwitch(267, "Direct messages", "New messages in DMs and group DMs.", "chat", !a.db.NoDMAlerts, func() {
+	a.settingSwitch(267, tr("Direct messages"), tr("New messages in DMs and group DMs."), "chat", !a.db.NoDMAlerts, func() {
 		a.db.NoDMAlerts = !a.db.NoDMAlerts
 		if a.db.NoDMAlerts {
 			a.dropAlerts(true)
 		}
 		a.save()
 	})
-	a.settingSwitch(432, "Mentions", "Server posts that mention you or @everyone.", "at", !a.db.NoMentionAlerts, func() {
+	a.settingSwitch(432, tr("Mentions"), tr("Server posts that mention you or @everyone."), "at", !a.db.NoMentionAlerts, func() {
 		a.db.NoMentionAlerts = !a.db.NoMentionAlerts
 		if a.db.NoMentionAlerts {
 			a.dropAlerts(false)
@@ -475,20 +473,20 @@ func (a *App) notifySettings() {
 		a.save()
 	})
 	a.fill(margin, 603, space, 2, light)
-	a.settingSwitch(650, "Banner", "Show each one at the top for 12 seconds.", "bell", !a.db.NoBanner, func() {
+	a.settingSwitch(650, tr("Banner"), tr("Show each one at the top for 12 seconds."), "bell", !a.db.NoBanner, func() {
 		a.db.NoBanner = !a.db.NoBanner
 		a.alerts.banner, a.alerts.due = "", nil
 		a.save()
 	})
-	a.settingSwitch(815, "Message text", "Show what was said, not only who wrote.", "edit", !a.db.NoAlertText, func() {
+	a.settingSwitch(815, tr("Message text"), tr("Show what was said, not only who wrote."), "edit", !a.db.NoAlertText, func() {
 		a.db.NoAlertText = !a.db.NoAlertText
 		a.save()
 	})
 	a.fill(margin, 986, space, 2, light)
 	for i, line := range []string{
-		"Only while Discodle is open. Nothing arrives during sleep.",
-		"Conversations muted on Discord stay silent here.",
-		"Reading here does not mark anything as read on Discord.",
+		tr("Only while Discodle is open. Nothing arrives during sleep."),
+		tr("Conversations muted on Discord stay silent here."),
+		tr("Reading here does not mark anything as read on Discord."),
 	} {
 		a.label(margin, 1062+i*52, 30, line, secondary)
 	}

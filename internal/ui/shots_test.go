@@ -270,7 +270,7 @@ func TestScreenshotSettingsAndErase(t *testing.T) {
 	a.db.HideIcons, a.Gesture = true, true
 	a.options()
 	renderFixture(t, a, "shots-settings-none")
-	a.Tap(400, 980)
+	a.Tap(400, 1040)
 	if a.busy != "" || a.shots.confirm || a.notice == "" {
 		t.Fatal("empty folder offered a delete")
 	}
@@ -282,7 +282,7 @@ func TestScreenshotSettingsAndErase(t *testing.T) {
 	if n, size := a.shotStats(); n != 3 || size == 0 {
 		t.Fatal("settings did not count the folder")
 	}
-	a.Tap(400, 980)
+	a.Tap(400, 1040)
 	a.Render()
 	if !a.shots.confirm || a.busy != "" || len(listShots(a.shots.dir)) != 3 {
 		t.Fatal("first tap deleted or did not ask")
@@ -292,12 +292,12 @@ func TestScreenshotSettingsAndErase(t *testing.T) {
 	a.move("connection")
 	a.move("settings")
 	a.Render()
-	a.Tap(400, 980)
+	a.Tap(400, 1040)
 	if !a.shots.confirm || len(listShots(a.shots.dir)) != 3 {
 		t.Fatal("confirmation survived navigation")
 	}
 	a.Render()
-	a.Tap(400, 980)
+	a.Tap(400, 1040)
 	var rest authScript
 	rest.finish(t, a, "settings")
 	if len(listShots(a.shots.dir)) != 0 || a.notice != "Screenshots deleted." || a.shots.confirm {

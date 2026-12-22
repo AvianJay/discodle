@@ -1,6 +1,10 @@
 package ui
 
-import "discodle/internal/client"
+import (
+	"time"
+
+	"discodle/internal/client"
+)
 
 // The entire row is tappable. The thumb position and checkmark convey state
 // without relying on a color change or a switch animation.
@@ -22,39 +26,44 @@ func (a *App) settingSwitch(y int, name, caption, symbol string, on bool, toggle
 
 func (a *App) settingsFooter() {
 	if a.feedback() != "" {
-		a.noticeAt(536, 1368, space)
+		a.noticeAt(536, 1393, space)
 		return
 	}
-	info := "Changes last until you close the app."
+	info := tr("Changes last until you close the app.")
 	if a.vault != nil {
-		info = "Preferences saved on this Kindle."
+		info = tr("Preferences saved on this Kindle.")
 	}
-	a.center(536, 1368, 28, "Discodle "+client.Version+"   ·   "+info, secondary)
+	a.center(536, 1393, 28, "Discodle "+client.Version+"   ·   "+info, secondary)
 }
 
 func (a *App) settings() {
-	a.top("Settings", "power", func() { a.move(a.returnTo) }, a.leave)
-	a.label(margin, 201, -27, "MESSAGING", secondary)
-	a.settingRow(228, "Connection & updates", a.liveStatus(), "bolt", func() { a.move("connection") })
-	servers, dms := "Discord order", "Recent DMs"
+	a.top(tr("Settings"), "power", func() { a.move(a.returnTo) }, a.leave)
+	row := func(y int, name, caption, icon, screen string) {
+		a.settingRow(y, name, caption, icon, func() { a.move(screen) })
+	}
+	a.label(margin, 193, -27, tr("MESSAGING"), secondary)
+	row(212, tr("Connection & updates"), a.liveStatus(), "bolt", "connection")
+	servers, dms := tr("Discord order"), tr("Recent DMs")
 	if a.db.AlphaGuilds {
-		servers = "Servers A–Z"
+		servers = tr("Servers A–Z")
 	}
 	if a.db.AlphaDMs {
-		dms = "DMs A–Z"
+		dms = tr("DMs A–Z")
 	}
-	a.settingRow(352, "Servers & DMs", servers+"  ·  "+dms, "server", func() { a.move("lists") })
-	a.settingRow(476, "Notifications", a.alertSummary(), "bell", func() { a.openNotify("settings") })
-	a.fill(margin, 603, space, 2, light)
-	a.label(margin, 651, -27, "ON THIS KINDLE", secondary)
-	a.settingSwitch(676, "Profile pictures", "Download visible avatars and server icons.", "image", !a.db.HideIcons, func() {
-		a.db.HideIcons = !a.db.HideIcons
-		a.save()
-	})
+	row(328, tr("Servers & DMs"), servers+"  ·  "+dms, "server", "lists")
+	a.settingRow(444, tr("Notifications"), a.alertSummary(), "bell", func() { a.openNotify("settings") })
+	row(560, tr("Chat"), tr("Typing, replies and profile pictures."), "chat", "chat")
+	a.fill(margin, 688, space, 2, light)
+	a.label(margin, 732, -27, tr("ON THIS KINDLE"), secondary)
+	language := "English"
+	if a.language() == "zh-TW" {
+		language = "繁體中文"
+	}
+	row(751, tr("Language & time"), language+"  ·  "+clock(time.Now()), "globe", "place")
 	if a.vault == nil {
-		a.settingRow(800, "Save offline", "Encrypt this session and its messages.", "lock", func() { a.move("save") })
+		row(867, tr("Save offline"), tr("Encrypt this session and its messages."), "lock", "save")
 	} else {
-		a.settingRow(800, "Clear cached messages", "Keep the encrypted session on this device.", "trash", func() {
+		a.settingRow(867, tr("Clear cached messages"), tr("Keep the encrypted session on this device."), "trash", func() {
 			a.db.Books = map[string]*history{}
 			a.db.Recent = nil
 			a.archive, a.cursors = nil, nil
@@ -66,9 +75,9 @@ func (a *App) settings() {
 			a.save()
 		})
 	}
-	a.shotsRow(924)
-	a.settingRow(1048, "Refresh display", "Clear lingering marks with a full refresh.", "sync", func() { a.full = true })
-	a.settingRow(1172, "Sign out", "Manage this session and local data.", "power", func() { a.move("remove") })
+	a.shotsRow(983)
+	a.settingRow(1099, tr("Refresh display"), tr("Clear lingering marks with a full refresh."), "sync", func() { a.full = true })
+	row(1215, tr("Sign out"), tr("Manage this session and local data."), "power", "remove")
 	a.settingsFooter()
 }
 
@@ -95,45 +104,45 @@ func (a *App) connectionSettings() {
 	if !a.db.NoLive && !a.live.connected && (a.live.stopped || a.live.catchUp || a.offline) {
 		retry = a.reconnect
 	}
-	a.top("Connection & updates", "sync", func() { a.move("settings") }, retry)
+	a.top(tr("Connection & updates"), "sync", func() { a.move("settings") }, retry)
 	status := a.liveStatus()
 	if !a.db.NoLive && a.live.reason != "" {
 		status += "   ·   " + a.live.reason
 	}
 	a.label(margin, 220, -29, a.fit(status, -29, space), secondary)
-	a.settingSwitch(267, "Live updates", "Receive messages while Discodle is open.", "bolt", !a.db.NoLive, func() {
+	a.settingSwitch(267, tr("Live updates"), tr("Receive messages while Discodle is open."), "bolt", !a.db.NoLive, func() {
 		a.setLiveEnabled(a.db.NoLive)
 	})
-	a.settingSwitch(432, "Connect after unlock", "Refresh after unlocking your offline copy.", "lock", !a.db.UnlockOffline, func() {
+	a.settingSwitch(432, tr("Connect after unlock"), tr("Refresh after unlocking your offline copy."), "lock", !a.db.UnlockOffline, func() {
 		a.db.UnlockOffline = !a.db.UnlockOffline
 		a.save()
 	})
 	a.fill(margin, 603, space, 2, light)
-	a.text(margin, 694, -37, "Group live updates")
-	a.label(margin, 750, 30, "Longer delays combine more changes in one E-Ink refresh.", secondary)
+	a.text(margin, 694, -37, tr("Group live updates"))
+	a.label(margin, 750, 30, tr("Longer delays combine more changes in one E-Ink refresh."), secondary)
 	a.updateChoices(797, &a.db.BatchMS,
-		updateChoice{"Fast · 0.3 s", 300}, updateChoice{"Balanced · 0.7 s", 0}, updateChoice{"Quiet · 3 s", 3000})
-	a.text(margin, 1020, -37, "Sync without live updates")
-	if a.db.NoLive {
-		a.label(margin, 1076, 30, "Only on the newest page while Discodle is visible.", secondary)
-		a.updateChoices(1123, &a.db.Minutes,
-			updateChoice{"Manual", 0}, updateChoice{"1 min", 1}, updateChoice{"5 min", 5},
-			updateChoice{"15 min", 15}, updateChoice{"30 min", 30})
-	} else {
-		a.label(margin, 1076, 30, "Only if Live disconnects, on the newest chat page.", secondary)
-		a.updateChoices(1123, &a.db.Minutes, updateChoice{"15 sec", 0},
-			updateChoice{"Manual", -1}, updateChoice{"1 min", 1}, updateChoice{"5 min", 5},
-			updateChoice{"15 min", 15}, updateChoice{"30 min", 30})
+		updateChoice{tr("Fast · 0.3 s"), 300}, updateChoice{tr("Balanced · 0.7 s"), 0}, updateChoice{tr("Quiet · 3 s"), 3000})
+	a.text(margin, 1020, -37, tr("Sync without live updates"))
+	minutes := []updateChoice{{tr("Manual"), 0}}
+	caption := tr("Only on the newest page while Discodle is visible.")
+	if !a.db.NoLive {
+		minutes = []updateChoice{{trf("%d s", 15), 0}, {tr("Manual"), -1}}
+		caption = tr("Only if Live disconnects, on the newest chat page.")
 	}
+	for _, n := range []int{1, 5, 15, 30} {
+		minutes = append(minutes, updateChoice{trf("%d min", n), n})
+	}
+	a.label(margin, 1076, 30, caption, secondary)
+	a.updateChoices(1123, &a.db.Minutes, minutes...)
 	a.settingsFooter()
 }
 
 func (a *App) listSettings() {
-	a.top("Servers & DMs", "", func() { a.move("settings") }, nil)
-	a.text(margin, 258, -37, "Server order")
-	a.label(margin, 314, 30, "Discord order keeps servers from the same folder together.", secondary)
+	a.top(tr("Servers & DMs"), "", func() { a.move("settings") }, nil)
+	a.text(margin, 258, -37, tr("Server order"))
+	a.label(margin, 314, 30, tr("Discord order keeps servers from the same folder together."), secondary)
 	const w = (space - 16) / 2
-	for i, label := range []string{"Discord order", "A–Z"} {
+	for i, label := range []string{tr("Discord order"), "A–Z"} {
 		alpha := i == 1
 		a.pill(margin+i*(w+16), 360, w, 100, label, a.db.AlphaGuilds == alpha, func() {
 			if a.db.AlphaGuilds == alpha {
@@ -146,9 +155,9 @@ func (a *App) listSettings() {
 			a.save()
 		})
 	}
-	a.text(margin, 585, -37, "Direct message order")
-	a.label(margin, 641, 30, "Recent activity puts the latest conversations first.", secondary)
-	for i, label := range []string{"Recent activity", "A–Z"} {
+	a.text(margin, 585, -37, tr("Direct message order"))
+	a.label(margin, 641, 30, tr("Recent activity puts the latest conversations first."), secondary)
+	for i, label := range []string{tr("Recent activity"), "A–Z"} {
 		alpha := i == 1
 		a.pill(margin+i*(w+16), 687, w, 100, label, a.db.AlphaDMs == alpha, func() {
 			if a.db.AlphaDMs == alpha {
@@ -162,10 +171,10 @@ func (a *App) listSettings() {
 		})
 	}
 	a.fill(margin, 882, space, 2, light)
-	a.settingSwitch(955, "DM previews", "Show a snippet of the latest cached message.", "chat", !a.db.HidePreviews, func() {
+	a.settingSwitch(955, tr("DM previews"), tr("Show a snippet of the latest cached message."), "chat", !a.db.HidePreviews, func() {
 		a.db.HidePreviews = !a.db.HidePreviews
 		a.save()
 	})
-	a.label(margin, 1192, 30, "These choices do not change the order on other devices.", secondary)
+	a.label(margin, 1192, 30, tr("These choices do not change the order on other devices."), secondary)
 	a.settingsFooter()
 }

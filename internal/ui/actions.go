@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode/utf16"
@@ -16,6 +17,7 @@ type interactionState struct {
 	actionPage   int
 	expectForm   bool
 	form         *client.Modal
+	formFrom     string // where the page returns to
 	inputs       []client.Component
 	answers      map[string]string
 	fieldIndex   int
@@ -43,7 +45,8 @@ func controlName(c client.Component) string {
 		s = c.Placeholder
 	}
 	if s == "" {
-		s = map[int]string{2: "Button", 3: "Select an option", 5: "Select a user", 6: "Select a role", 7: "Select a mention", 8: "Select a channel"}[c.Type]
+		s = map[int]string{2: tr("Button"), 3: tr("Select an option"), 5: tr("Select a user"), 6: tr("Select a role"),
+			7: tr("Select a mention"), 8: tr("Select a channel")}[c.Type]
 	}
 	if c.Emoji.Name != "" {
 		s = c.Emoji.Name + "   " + s
@@ -51,9 +54,13 @@ func controlName(c client.Component) string {
 	return conceal(s, false)
 }
 func (a *App) closeAction() {
+	to := "detail"
+	if a.formFrom != "" {
+		to = a.formFrom
+	}
 	a.interactionState = interactionState{}
 	a.modalValue = ""
-	a.move("detail")
+	a.move(to)
 }
 func (a *App) inspectLink(url string) {
 	if linkHost(url) == "" {
@@ -63,11 +70,11 @@ func (a *App) inspectLink(url string) {
 	a.move("link")
 }
 func (a *App) linkView() {
-	a.top("Link details", "", func() { src := a.origin; a.interactionState = interactionState{}; a.move(src) }, nil)
+	a.top(tr("Link details"), "", func() { src := a.origin; a.interactionState = interactionState{}; a.move(src) }, nil)
 	a.text(margin, 285, -41, a.fit(linkHost(a.link), -41, space))
-	status := "This address has not been opened."
+	status := tr("This address has not been opened.")
 	if a.opened {
-		status = "Opened in the Kindle browser."
+		status = tr("Opened in the Kindle browser.")
 	}
 	a.label(margin, 371, 30, status, secondary)
 	ls := a.lines(a.link, 32, space)
@@ -77,10 +84,10 @@ func (a *App) linkView() {
 	if a.feedback() != "" {
 		a.noticeAt(536, 1236, space)
 	} else if len(ls) > 15 {
-		a.label(margin, 1236, 30, "Long address truncated", secondary)
+		a.label(margin, 1236, 30, tr("Long address truncated"), secondary)
 	}
 	if a.OpenLink != nil {
-		a.pill(margin, 1301, space, 103, "Open in Kindle browser", true, a.openLink)
+		a.pill(margin, 1301, space, 103, tr("Open in Kindle browser"), true, a.openLink)
 	}
 }
 
@@ -91,7 +98,7 @@ func (a *App) openLink() {
 	if open == nil || linkHost(link) == "" {
 		return
 	}
-	a.work("Opening Kindle browser…", func() func() {
+	a.local("Opening Kindle browser…", func() func() {
 		err := open(link)
 		return func() {
 			if a.screen != "link" || a.link != link {
@@ -126,7 +133,7 @@ func (a *App) choice(id, maximum int) {
 	if maximum == 1 {
 		a.choices = map[int]bool{}
 	} else if len(a.choices) >= maximum {
-		a.notice = fmt.Sprintf("Choose at most %d.", maximum)
+		a.notice = trf("Choose at most %d.", maximum)
 		return
 	}
 	a.choices[id] = true
@@ -159,7 +166,7 @@ func (a *App) actionNav(pages, cy int) {
 	if a.actionPage+1 < pages {
 		next = func() { a.actionPage++ }
 	}
-	a.pager(margin, space, cy, false, fmt.Sprintf("%d / %d", a.actionPage+1, pages), prev, next)
+	a.pager(margin, space, cy, false, fmtPages(a.actionPage, pages), prev, next)
 }
 func (a *App) pollView() {
 	p := a.selected.Poll
@@ -167,22 +174,22 @@ func (a *App) pollView() {
 		a.closeAction()
 		return
 	}
-	a.top("Poll", "sync", a.closeAction, func() { a.reloadPost(nil) })
+	a.top(tr("Poll"), "sync", a.closeAction, func() { a.reloadPost(nil) })
 	lines := a.lines(conceal(p.Question.Text, a.revealed), -42, space)
 	for i, l := range lines[:min(len(lines), 3)] {
 		a.text(margin, 222+i*52, -42, l)
 	}
-	status := "Choose one"
+	status := tr("Choose one")
 	if p.AllowMultiselect {
-		status = "Choose one or more"
+		status = tr("Choose one or more")
 	}
 	if p.Closed() {
-		status = "Poll closed"
+		status = tr("Poll closed")
 	} else if p.Expiry != nil {
-		status += "   ·   Ends " + p.Expiry.Local().Format("Jan 2, 15:04")
+		status += "   ·   " + trf("Ends %s", shortDate(*p.Expiry)+"  "+clock(*p.Expiry))
 	}
 	if p.Results == nil {
-		status += "   ·   No tally yet"
+		status += "   ·   " + tr("No tally yet")
 	}
 	a.label(margin, 392, 29, a.fit(status, 29, space), secondary)
 	total := 0
@@ -234,13 +241,14 @@ func (a *App) pollView() {
 	a.actionNav(pages, 1128)
 	a.noticeAt(536, 1244, space)
 	if a.feedback() == "" && p.Results != nil {
-		a.center(536, 1236, 29, fmt.Sprintf("%d selections  ·  Bars show share of selections", total), secondary)
+		a.center(536, 1236, 29, trf("%d selections  ·  Bars show share of selections", total), secondary)
 	}
-	a.pill(margin, 1301, 459, 104, "Back", false, a.closeAction)
+	a.pill(margin, 1301, 459, 104, tr("Back"), false, a.closeAction)
+	a.flag(leaves)
 	if !p.Closed() && len(p.Answers) > 0 {
-		name := "Submit vote"
+		name := tr("Submit vote")
 		if len(a.choices) == 0 {
-			name = "Remove vote"
+			name = tr("Remove vote")
 		}
 		a.pill(534, 1301, 496, 104, name, true, a.vote)
 	}
@@ -267,20 +275,20 @@ func (a *App) vote() {
 		return
 	}
 	id, ch := a.selected.ID, a.room.ID
-	a.reloadPost(func() error { return a.api.Vote(ch, id, selected) })
+	a.reloadPost(func(api *client.Client) error { return api.Vote(ch, id, selected) })
 }
 
 // Never fabricate totals. A successful write and a failed read are different
 // outcomes: show that distinction and never repeat the write automatically.
-func (a *App) reloadPost(write func() error) {
+func (a *App) reloadPost(write func(*client.Client) error) {
 	id, ch := a.selected.ID, a.room.ID
-	a.work("Updating poll…", func() func() {
+	run := func(_ context.Context, api *client.Client) func() {
 		if write != nil {
-			if err := write(); err != nil {
+			if err := write(api); err != nil {
 				return func() { a.fail(err) }
 			}
 		}
-		msg, err := a.api.Message(ch, id)
+		msg, err := api.Message(ch, id)
 		return func() {
 			if err != nil || msg.Poll == nil {
 				if err != nil {
@@ -293,19 +301,18 @@ func (a *App) reloadPost(write func() error) {
 				}
 				return
 			}
+			a.replacePost(msg)
 			a.selected = msg
-			h := a.book()
-			for i := range h.Messages {
-				if h.Messages[i].ID == id {
-					h.Messages[i] = msg
-					h.pages = nil
-				}
-			}
 			a.offline = false
 			a.openPoll()
 			a.save()
 		}
-	})
+	}
+	if write == nil {
+		a.read("Updating poll…", run)
+	} else {
+		a.write("Updating poll…", unconfirmed, run)
+	}
 }
 func (a *App) startControl(c client.Component) {
 	if !a.selected.CanInteract(c) {
@@ -322,8 +329,8 @@ func (a *App) startControl(c client.Component) {
 }
 func (a *App) confirmControl() {
 	c := a.control
-	a.top("Confirm action", "", a.closeAction, nil)
-	a.label(margin, 222, 29, a.fit("Application  ·  "+a.selected.Author.Display()+"  /  "+a.selected.AppID(), 29, space), secondary)
+	a.top(tr("Confirm action"), "", a.closeAction, nil)
+	a.label(margin, 222, 29, a.fit(tr("Application")+"  ·  "+a.selected.Author.Display()+"  /  "+a.selected.AppID(), 29, space), secondary)
 	a.text(margin, 303, -43, a.fit(controlName(c), -43, space))
 	if c.Type == 3 {
 		const count = 5
@@ -335,12 +342,16 @@ func (a *App) confirmControl() {
 		a.actionNav((len(c.Options)+count-1)/count, 973)
 	} else {
 		a.icon("bolt", 536, 563, 99, black)
-		a.center(536, 707, 34, "This sends an action to the application above.", secondary)
+		a.center(536, 707, 34, tr("This sends an action to the application above."), secondary)
 	}
-	a.choiceRow(1048, a.expectForm, "Listen for a form", "Opens a short Discord connection for this action.", func() { a.expectForm = !a.expectForm })
+	if a.live.session == "" {
+		// Live brings a form by itself. Without it, one short connection can.
+		a.choiceRow(1048, a.expectForm, tr("Listen for a form"), tr("Opens a short Discord connection for this action."), func() { a.expectForm = !a.expectForm })
+	}
 	a.noticeAt(536, 1236, space)
-	a.pill(margin, 1301, 458, 103, "Cancel", false, a.closeAction)
-	a.pill(539, 1301, 491, 103, "Send action", true, a.submitAction)
+	a.pill(margin, 1301, 458, 103, tr("Cancel"), false, a.closeAction)
+	a.flag(leaves)
+	a.pill(539, 1301, 491, 103, tr("Send action"), true, a.submitAction)
 }
 func (a *App) submitAction() {
 	c, app, ch, guild, listen := a.control, a.selected, a.room.ID, a.server.ID, a.expectForm
@@ -351,21 +362,27 @@ func (a *App) submitAction() {
 		}
 	}
 	if c.Type == 3 && (len(values) < c.MinValues || len(values) > max(1, c.MaxValues)) {
-		a.notice = fmt.Sprintf("Select %d to %d options.", c.MinValues, max(1, c.MaxValues))
+		a.notice = trf("Select %d to %d options.", c.MinValues, max(1, c.MaxValues))
 		return
 	}
-	a.work("Contacting application…", func() func() {
+	nonce, session := client.Nonce(), a.live.session
+	a.write("Contacting application…", unconfirmed, func(_ context.Context, api *client.Client) func() {
 		var form *client.Modal
 		var err error
-		if listen {
-			form, err = a.api.InteractForForm(guild, ch, app, c, values)
+		if listen && session == "" {
+			form, err = api.InteractForForm(guild, ch, app, c, values)
 		} else {
-			err = a.api.Interact(guild, ch, app, c, values)
+			err = api.Interact(guild, ch, app, c, values, session, nonce)
 		}
 		return func() {
 			if err != nil {
 				a.closeAction()
 				a.fail(err)
+				return
+			}
+			if session != "" {
+				a.closeAction()
+				a.expect(nonce, app.AppID(), app.Author.Display())
 				return
 			}
 			if form == nil {
@@ -384,7 +401,11 @@ func (a *App) openForm(f *client.Modal) {
 		a.notice = "This form requires Discord."
 		return
 	}
-	a.interactionState = interactionState{form: f, inputs: inputs, answers: map[string]string{}}
+	from := ""
+	if a.screen == "messages" {
+		from = a.screen
+	}
+	a.interactionState = interactionState{form: f, formFrom: from, inputs: inputs, answers: map[string]string{}}
 	for _, in := range inputs {
 		a.answers[in.CustomID] = in.Value
 	}
@@ -392,10 +413,10 @@ func (a *App) openForm(f *client.Modal) {
 }
 func (a *App) formView() {
 	f := a.form
-	a.top("Application form", "", a.closeAction, nil)
+	a.top(tr("Application form"), "", a.closeAction, nil)
 	a.text(margin, 240, -41, a.fit(f.Title, -41, space))
-	a.label(margin, 292, 27, a.fit("For "+f.Application.Name+"  ·  "+f.Application.ID, 27, space), secondary)
-	a.text(margin, 334, -26, "Never enter passwords or login codes.")
+	a.label(margin, 292, 27, a.fit(trf("From %s", f.Application.Name)+"  ·  "+f.Application.ID, 27, space), secondary)
+	a.text(margin, 334, -26, tr("Never enter passwords or login codes."))
 	y := 352
 	for _, block := range f.Components {
 		if block.Type == 10 {
@@ -414,7 +435,7 @@ func (a *App) formView() {
 			s = in.Placeholder
 		}
 		if s == "" {
-			s = "Tap to edit"
+			s = tr("Tap to edit")
 		}
 		a.round(margin, y+51, space, 88, 20, mist)
 		a.label(margin+28, y+106, 31, a.fit(s, 31, space-121), secondary)
@@ -432,12 +453,13 @@ func (a *App) formView() {
 		y += 159
 	}
 	a.noticeAt(536, 1226, space)
-	a.pill(margin, 1301, 458, 103, "Cancel", false, a.closeAction)
-	a.pill(539, 1301, 491, 103, "Submit form", true, a.sendForm)
+	a.pill(margin, 1301, 458, 103, tr("Cancel"), false, a.closeAction)
+	a.flag(leaves)
+	a.pill(539, 1301, 491, 103, tr("Submit form"), true, a.sendForm)
 }
 func (a *App) editInput() {
 	in := a.inputs[a.fieldIndex]
-	a.top("Edit field", "check", func() { a.modalValue = ""; a.move("modal") }, func() {
+	a.top(tr("Edit field"), "check", func() { a.modalValue = ""; a.move("modal") }, func() {
 		if !a.commitIME() {
 			return
 		}
@@ -459,20 +481,24 @@ func (a *App) sendForm() {
 	for _, in := range a.inputs {
 		n := len(utf16.Encode([]rune(a.answers[in.CustomID])))
 		if n == 0 && in.Required || n > 0 && n < in.MinLength || in.MaxLength > 0 && n > in.MaxLength || in.Style == 1 && strings.Contains(a.answers[in.CustomID], "\n") {
-			a.notice = "Check field: " + in.Label
+			a.notice = trf("Check this field: %s", in.Label)
 			return
 		}
 	}
-	m, f, values, guild, ch := a.selected, *a.form, a.answers, a.server.ID, a.room.ID
-	a.work("Submitting…", func() func() {
-		err := a.api.SubmitModal(guild, ch, m, f, values)
+	f, values, guild, ch := *a.form, a.answers, a.server.ID, a.room.ID
+	nonce, session := client.Nonce(), a.live.session
+	a.write("Submitting…", unconfirmed, func(_ context.Context, api *client.Client) func() {
+		err := api.SubmitForm(guild, ch, f.Application.ID, f, values, session, nonce)
 		return func() {
 			a.closeAction()
-			if err != nil {
+			switch {
+			case err != nil:
 				a.fail(err)
-				return
+			case session != "":
+				a.expect(nonce, f.Application.ID, f.Application.Name)
+			default:
+				a.notice = "Form submitted."
 			}
-			a.notice = "Form submitted."
 		}
 	})
 }

@@ -301,7 +301,7 @@ func TestMFAAnonymousStateBoundToLogin(t *testing.T) {
 	if _, err := c.Guilds(); err != nil {
 		t.Fatal("authenticated API call failed")
 	}
-	if _, err := c.Preview(Attachment{URL: previewURL, Type: "image/png"}); err != nil {
+	if _, err := c.Preview(t.Context(), Attachment{URL: previewURL, Type: "image/png"}); err != nil {
 		t.Fatal("anonymous image failed")
 	}
 }

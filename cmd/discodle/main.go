@@ -38,6 +38,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	a.SetNetwork(kindle.Online)
+	a.SetDevice(kindle.Locale(), kindle.Zone())
 	// Read-only, never grabbed. Nil where the panel cannot be read.
 	touch := kindle.OpenTouch()
 	defer touch.Close()
@@ -61,9 +63,10 @@ func run() error {
 	if width != ui.Width || height != ui.Height {
 		scaled = image.NewGray(image.Rect(0, 0, width, height))
 	}
-	var alarm <-chan time.Time
+	var alarm, pulse <-chan time.Time
 	var period time.Duration
 	hidden := false
+	asleep := kindle.Suspended()
 	for !a.Done() {
 		paint := true
 		select {
@@ -77,6 +80,10 @@ func run() error {
 			case "hide", "show":
 				hidden = e.Kind == "hide"
 				a.Hide(hidden)
+				if !hidden {
+					// Settings may have been open in between.
+					a.SetDevice(kindle.Locale(), kindle.Zone())
+				}
 			case "expose":
 			default:
 				continue
@@ -90,10 +97,16 @@ func run() error {
 		case <-a.SaveDue():
 			a.SaveLive()
 			paint = false
+		case <-a.NetDue():
+			paint = a.NetCheck()
+		case <-pulse:
+			pulse, paint = nil, false
 		case <-a.BannerDue():
 			paint = a.ExpireBanner()
 		case <-a.ToastDue():
 			paint = a.ExpireToast()
+		case <-a.ChoreDue():
+			paint = a.RunChores()
 		case <-touch.Swipes():
 			// The panel reports touches meant for whatever is in front.
 			if hidden {
@@ -115,6 +128,16 @@ func run() error {
 		}
 		if a.Done() {
 			return nil
+		}
+		// Timers stand still while the device sleeps, so the first thing to
+		// run afterwards finds out here. The pulse makes sure that something
+		// does, soon, while a connection or a request could be left hanging.
+		if total := kindle.Suspended(); total > asleep+time.Second {
+			asleep = total
+			paint = a.Woke() || paint
+		}
+		if pulse == nil && a.Connected() {
+			pulse = time.After(4 * time.Second)
 		}
 		// No animation, idle redraw loop, or timer when not on the live page.
 		if d := a.Interval(); d != period {

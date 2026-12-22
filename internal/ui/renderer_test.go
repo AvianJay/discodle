@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"strings"
@@ -13,9 +14,44 @@ import (
 	"discodle/internal/client"
 )
 
+// DISCODLE_RENDER_LANG=zh-TW draws the previews of any surface test in Chinese.
+func TestMain(m *testing.M) {
+	if os.Getenv("DISCODLE_RENDER_LANG") == "zh-TW" {
+		tongue.Store(&zhTW)
+	}
+	os.Exit(m.Run())
+}
+
+// renderFixture draws a page and checks its layout: no text may leave the
+// page, and no two lines of text may touch.
 func renderFixture(t *testing.T, a *App, name string) {
 	t.Helper()
+	type inked struct {
+		box  image.Rectangle
+		text string
+	}
+	var seen []inked
+	a.watch = func(x, base, size int, text string) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		h := max(size, -size)
+		// About the height of a Han character, without the line's leading.
+		seen = append(seen, inked{image.Rect(x, base-h*4/5, x+a.width(text, size), base+h/20), text})
+	}
 	a.Render()
+	a.watch = nil
+	covered := a.BannerDue() != nil || a.ToastDue() != nil // over the header
+	for i, s := range seen {
+		if !s.box.In(a.Rect) {
+			t.Errorf("%s: text outside display: %q %v", name, s.text, s.box)
+		}
+		for _, o := range seen[:i] {
+			if s.box.Overlaps(o.box) && !covered {
+				t.Errorf("%s: %q %v over %q %v", name, s.text, s.box, o.text, o.box)
+			}
+		}
+	}
 	for _, button := range a.buttons {
 		if !button.r.In(a.Rect) {
 			t.Errorf("%s control outside display: %v", name, button.r)
@@ -194,7 +230,7 @@ func TestSpoilerAndCacheBoundaries(t *testing.T) {
 		t.Fatal("escaped spoilers reversed")
 	}
 	for i := 1; i <= 120; i++ {
-		a.emojiImage(client.Emoji{ID: fmt.Sprint(i), Name: "ex"})
+		a.emojiImage(client.Emoji{ID: fmt.Sprint(i), Name: "ex"}, false)
 	}
 	if len(a.pics.wanted) != 20 {
 		t.Fatal("unbounded automatic media loads")

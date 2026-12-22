@@ -132,12 +132,9 @@ func (m Message) CanInteract(control Component) bool {
 }
 
 // Interact submits the one control confirmed by the user. A 204 means only
-// that Discord accepted the request, not that the app carried it out.
-func (c *Client) Interact(guild, channel string, m Message, control Component, values []string) error {
-	return c.interact(guild, channel, m, control, values, "", "")
-}
-
-func (c *Client) interact(guild, channel string, m Message, control Component, values []string, sessionID, nonce string) error {
+// that Discord accepted the request, not that the app carried it out. With a
+// Gateway session, the app's private answer or form is delivered to it.
+func (c *Client) Interact(guild, channel string, m Message, control Component, values []string, sessionID, nonce string) error {
 	if !m.CanInteract(control) {
 		return errControl
 	}
@@ -166,7 +163,11 @@ func (c *Client) interact(guild, channel string, m Message, control Component, v
 	} else if len(values) != 0 {
 		return errControl
 	}
-	return c.interactionRequest(guild, channel, m, 3, data, sessionID, nonce)
+	if m.ChannelID != "" && channel != m.ChannelID || m.GuildID != "" && plainGuild(guild) != m.GuildID {
+		return errControl
+	}
+	return c.interactionRequest(guild, channel, m.AppID(), 3, data, sessionID, nonce,
+		map[string]any{"message_id": m.ID, "message_flags": m.Flags})
 }
 
 // TextInputs supports text-only modal forms. It preserves the title of V2
@@ -214,13 +215,10 @@ func (modal Modal) TextInputs() ([]Component, error) {
 	return inputs, nil
 }
 
-func (c *Client) SubmitModal(guild, channel string, m Message, modal Modal, fields map[string]string) error {
-	return c.submitModal(guild, channel, m, modal, fields, "", "")
-}
-
-func (c *Client) submitModal(guild, channel string, m Message, modal Modal, fields map[string]string, sessionID, nonce string) error {
-	if !m.interactive() || modal.ChannelID != channel || modal.GuildID != "" && modal.GuildID != guild ||
-		modal.Application.ID != m.AppID() || !valid(modal.ID) || !controlID(modal.CustomID) {
+// SubmitForm answers a form that app opened, from a control or a command.
+func (c *Client) SubmitForm(guild, channel, app string, modal Modal, fields map[string]string, sessionID, nonce string) error {
+	if !valid(app) || modal.ChannelID != channel || modal.GuildID != "" && modal.GuildID != guild ||
+		modal.Application.ID != app || !valid(modal.ID) || !controlID(modal.CustomID) {
 		return errControl
 	}
 	inputs, err := modal.TextInputs()
@@ -257,21 +255,25 @@ func (c *Client) submitModal(guild, channel string, m Message, modal Modal, fiel
 		rows = append(rows, entry)
 	}
 	data := map[string]any{"id": modal.ID, "custom_id": modal.CustomID, "components": rows}
-	return c.interactionRequest(guild, channel, m, 5, data, sessionID, nonce)
+	return c.interactionRequest(guild, channel, app, 5, data, sessionID, nonce, nil)
+}
+
+func plainGuild(guild string) string {
+	if guild == "dm" {
+		return ""
+	}
+	return guild
 }
 
 // https://docs.discord.food/interactions/receiving-and-responding#create-interaction
-func (c *Client) interactionRequest(guild, channel string, m Message, kind int, data map[string]any, sessionID, nonce string) error {
-	if guild == "dm" {
-		guild = ""
-	}
-	if !valid(channel) || guild != "" && !valid(guild) || m.ChannelID != "" && channel != m.ChannelID || m.GuildID != "" && guild != m.GuildID {
+func (c *Client) interactionRequest(guild, channel, app string, kind int, data map[string]any, sessionID, nonce string, extra map[string]any) error {
+	guild = plainGuild(guild)
+	if !valid(channel) || !valid(app) || guild != "" && !valid(guild) {
 		return errControl
 	}
-	body := map[string]any{"type": kind, "application_id": m.AppID(), "channel_id": channel, "data": data}
-	if kind == 3 {
-		body["message_id"] = m.ID
-		body["message_flags"] = m.Flags
+	body := map[string]any{"type": kind, "application_id": app, "channel_id": channel, "data": data}
+	for k, v := range extra {
+		body[k] = v
 	}
 	if guild != "" {
 		body["guild_id"] = guild

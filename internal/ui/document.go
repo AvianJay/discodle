@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"image/draw"
 	"strings"
@@ -76,7 +75,7 @@ func (d *document) markdown(s string, sz int) {
 	}
 	d.budget -= min(d.budget, len(rs))
 	for _, row := range a.markdown(d.m, s, sz, docWidth-32*min(3, d.indent), max(1, 480-len(d.blocks)), a.revealed) {
-		d.add(sz+16, false, func(x, y, w int) { a.drawRow(row, x, y, w) })
+		d.add(row.height()+2, false, func(x, y, w int) { a.drawRow(row, x, y, w) })
 	}
 }
 func (d *document) action(icon, label string, enabled bool, fn func()) {
@@ -105,7 +104,7 @@ func (d *document) link(s string) {
 func (d *document) summary(s string) { d.title(s, 27, true) }
 func (d *document) hidden() {
 	d.spoilers = true
-	d.action("lock", "Spoiler · tap to reveal this message", true, d.a.toggleSpoilers)
+	d.action("lock", tr("Spoiler · tap to reveal this message"), true, d.a.toggleSpoilers)
 }
 func (d *document) pages(height int) [][]block {
 	var pages [][]block
@@ -131,12 +130,12 @@ func (a *App) document(m *client.Message) *document {
 	d := &document{a: a, m: m, budget: 26000}
 	d.message(m, 0)
 	if len(d.blocks) == 0 {
-		d.summary("No supported content in this message.")
+		d.summary(tr("No supported content in this message."))
 	}
 	if d.budget <= 0 || len(d.blocks) >= 480 || m.Truncated {
 		d.blocks = d.blocks[:min(len(d.blocks), 479)]
 		d.add(51, false, func(x, y, w int) {
-			a.label(x, y+36, -26, "Large message shortened. Open in Discord for more.", secondary)
+			a.label(x, y+36, -26, tr("Large message shortened. Open in Discord for more."), secondary)
 		})
 	}
 	return d
@@ -152,7 +151,7 @@ func (d *document) message(m *client.Message, depth int) {
 		d.summary(s)
 	}
 	if m.Type == 19 && m.Reply == nil {
-		d.summary("Reply · original unavailable")
+		d.summary(tr("Reply · original unavailable"))
 	}
 	if m.Flags&client.FlagComponentsV2 == 0 {
 		d.markdown(m.Content, 36)
@@ -162,16 +161,16 @@ func (d *document) message(m *client.Message, depth int) {
 			}
 		}
 		for _, s := range m.Stickers {
-			d.media([]tileData{{s.Attachment(), "Sticker · " + s.Name}})
+			d.media([]tileData{{s.Attachment(), tr("Sticker") + " · " + s.Name}})
 		}
 		for _, f := range m.Attachments {
 			if f.Hidden() {
-				d.summary("Protected attachment · open in Discord")
+				d.summary(tr("Protected attachment · open in Discord"))
 				continue
 			}
 			name := f.Filename
 			if f.Size > 0 {
-				name += fmt.Sprintf("  ·  %d KB", (f.Size+1023)/1024)
+				name += "  ·  " + shotSize(int64(f.Size))
 			}
 			d.media([]tileData{{f, name}})
 			if f.Description != "" {
@@ -186,7 +185,7 @@ func (d *document) message(m *client.Message, depth int) {
 	if len(m.Snapshots) > 0 {
 		for i := range m.Snapshots {
 			d.rule(true, 30)
-			d.summary("FORWARDED")
+			d.summary(tr("FORWARDED"))
 			d.indent++
 			was := d.locked
 			d.locked = true
@@ -195,10 +194,10 @@ func (d *document) message(m *client.Message, depth int) {
 			d.indent--
 		}
 	} else if m.Flags&client.FlagHasSnapshot != 0 {
-		d.summary("Forwarded message unavailable")
+		d.summary(tr("Forwarded message unavailable"))
 	}
 	if m.Edited != nil {
-		d.summary("Edited · " + m.Edited.Local().Format("Jan 2  15:04"))
+		d.summary(trf("Edited · %s", shortDate(*m.Edited)+"  "+clock(*m.Edited)))
 	}
 }
 func (d *document) embed(e *client.Embed) {
@@ -206,7 +205,7 @@ func (d *document) embed(e *client.Embed) {
 	d.indent++
 	defer func() { d.indent-- }()
 	if e.Sensitive() {
-		d.summary("Sensitive preview · open in Discord")
+		d.summary(tr("Sensitive preview · open in Discord"))
 		return
 	}
 	if e.Provider != nil {
@@ -240,14 +239,14 @@ func (d *document) embed(e *client.Embed) {
 	}
 	var tiles []tileData
 	if e.Thumbnail != nil {
-		tiles = append(tiles, tileData{d.resolve(*e.Thumbnail), "Thumbnail"})
+		tiles = append(tiles, tileData{d.resolve(*e.Thumbnail), tr("Thumbnail")})
 	}
 	if e.Image != nil {
-		tiles = append(tiles, tileData{d.resolve(*e.Image), "Image"})
+		tiles = append(tiles, tileData{d.resolve(*e.Image), tr("Image")})
 	}
 	d.media(tiles)
 	if e.Video != nil || e.Audio != nil {
-		d.summary("Media playback requires Discord")
+		d.summary(tr("Media playback requires Discord"))
 	}
 	if e.URL != "" {
 		d.link(e.URL)
@@ -256,7 +255,7 @@ func (d *document) embed(e *client.Embed) {
 		d.summary(e.Footer.Text)
 	}
 	if e.Timestamp != nil {
-		d.summary(e.Timestamp.Local().Format("02 Jan 2006  ·  15:04"))
+		d.summary(longDate(*e.Timestamp) + "  ·  " + clock(*e.Timestamp))
 	}
 	if len(e.Components) > 0 {
 		was := d.locked
@@ -285,13 +284,13 @@ func (d *document) media(tiles []tileData) {
 				top := y + 9
 				name := tile.name
 				if name == "" {
-					name = "Media"
+					name = tr("Media")
 				}
 				a.round(left, top, width, 142, 23, mist)
 				can := tile.att.Allowed()
-				sub := "Open in Discord"
+				sub := tr("Open in Discord")
 				if can {
-					sub = "View image"
+					sub = tr("View image")
 				}
 				im := a.pics.cache["media:"+tile.att.URL].img
 				if im != nil && can {
@@ -318,7 +317,7 @@ func (d *document) media(tiles []tileData) {
 }
 func (d *document) components(cs []client.Component, depth int) {
 	if depth > 7 {
-		d.summary("Nested component limit")
+		d.summary(tr("Nested component limit"))
 		return
 	}
 	for _, c := range cs {
@@ -347,7 +346,7 @@ func (d *document) components(cs []client.Component, depth int) {
 				continue
 			}
 			if !enabled && !c.Disabled {
-				name += "  ·  Discord only"
+				name += "  ·  " + tr("Discord only")
 			}
 			d.action(icon, name, enabled, func() { d.a.startControl(c) })
 		case 9:
@@ -365,15 +364,15 @@ func (d *document) components(cs []client.Component, depth int) {
 				name = c.Name
 			}
 			if name == "" {
-				name = "Thumbnail"
+				name = tr("Thumbnail")
 				if c.Type == 13 {
-					name = "File"
+					name = tr("File")
 				}
 			}
 			if source != nil {
 				d.media([]tileData{{d.resolve(*source), name}})
 			} else {
-				d.summary("Unavailable media")
+				d.summary(tr("Unavailable media"))
 			}
 		case 12:
 			var tiles []tileData
@@ -389,7 +388,7 @@ func (d *document) components(cs []client.Component, depth int) {
 				}
 				name := it.Description
 				if name == "" {
-					name = fmt.Sprintf("Photo %d", i+1)
+					name = trf("Photo %d", i+1)
 				}
 				tiles = append(tiles, tileData{d.resolve(it.Media), name})
 			}
@@ -417,7 +416,7 @@ func (d *document) components(cs []client.Component, depth int) {
 				d.components(item.Components, depth+1)
 			}
 		default:
-			d.summary(fmt.Sprintf("Component %d · open in Discord", c.Type))
+			d.summary(trf("Component %d · open in Discord", c.Type))
 		}
 	}
 }
@@ -427,27 +426,40 @@ func (d *document) resolve(media client.Media) client.Attachment {
 func (d *document) poll(p *client.Poll) {
 	d.gap(15)
 	d.indent++
-	d.summary("POLL")
+	d.summary(tr("POLL"))
 	d.title(p.Question.Text, 37, false)
 	if d.locked {
 		for _, answer := range p.Answers {
 			d.markdown("• "+answer.Media.Text, 31)
 		}
 	} else {
-		d.action("grid", "View choices and results", true, d.a.openPoll)
+		d.action("grid", tr("View choices and results"), true, d.a.openPoll)
 	}
 	d.indent--
 }
 
 func (a *App) detail() {
 	m := &a.selected
-	a.top("Message", "reply", func() { a.move("messages") }, func() { a.writeNew(m.ID) })
+	back := func() { a.move(a.detailFrom) }
+	var reply func()
+	if a.canReply(*m) {
+		reply = func() { a.writeNew(m.ID) }
+	}
+	a.top(tr("Message"), "reply", back, reply)
+	more := 1002
+	if reply != nil {
+		more = 884
+	}
+	a.tool("more", more, 75, 48, func() { a.openOptions(*m) })
 	y := 178
 	if m.Reply != nil {
-		a.quote(y, m.Reply)
+		a.quote(y, m)
+		y += 59
+	} else if invoked(m) {
+		a.usedCommand(y, m)
 		y += 59
 	}
-	a.author(y, *m, false)
+	a.author(y, *m, false, true)
 	y += 111
 	d := a.document(m)
 	pages := d.pages(1072 - y)
@@ -471,30 +483,38 @@ func (a *App) detail() {
 		a.noticeAt(536, 1133, space)
 		a.hit(margin, 1074, space, 103, func() { a.notice = "" })
 	} else if len(pages) > 1 {
-		a.pager(margin, space, 1128, false, fmt.Sprintf("%d / %d", idx+1, len(pages)), prev, next)
+		a.pager(margin, space, 1128, false, fmtPages(idx, len(pages)), prev, next)
 	}
 	a.fill(margin, 1186, space, 2, light)
-	for i, e := range reactions {
-		emoji, count, me := e, 0, false
-		for _, r := range m.Reactions {
-			if r.Emoji.ID == "" && strings.TrimSuffix(r.Emoji.Name, "\ufe0f") == strings.TrimSuffix(e, "\ufe0f") {
-				emoji, count, me = r.Emoji.Name, r.Count, r.Me
-				break
+	if isPrivate(*m) {
+		a.center(536, 1262, 31, tr("Only you can see this post."), secondary)
+	} else {
+		for i, e := range reactions {
+			emoji, count, me := e, 0, false
+			for _, r := range m.Reactions {
+				if r.Emoji.ID == "" && strings.TrimSuffix(r.Emoji.Name, "\ufe0f") == strings.TrimSuffix(e, "\ufe0f") {
+					emoji, count, me = r.Emoji.Name, r.Count, r.Me
+					break
+				}
 			}
+			a.chip(margin+i*201, 1216, 182, emoji, count, me, func() { a.reaction(emoji) })
 		}
-		a.chip(margin+i*201, 1216, 182, emoji, count, me, func() { a.reaction(emoji) })
 	}
-	a.pill(margin, 1316, 477, 96, "Reply", true, func() { a.writeNew(m.ID) })
+	var row []button
+	if reply != nil {
+		row = append(row, button{tr("Reply"), reply})
+	}
 	switch {
 	case d.spoilers:
-		name := "Reveal spoilers"
+		name := tr("Reveal spoilers")
 		if a.revealed {
-			name = "Hide spoilers"
+			name = tr("Hide spoilers")
 		}
-		a.pill(549, 1316, 481, 96, name, false, a.toggleSpoilers)
+		row = append(row, button{name, a.toggleSpoilers})
 	case m.Poll != nil:
-		a.pill(549, 1316, 481, 96, "Open poll", false, a.openPoll)
+		row = append(row, button{tr("Open poll"), a.openPoll})
 	default:
-		a.pill(549, 1316, 481, 96, "Back to chat", false, func() { a.move("messages") })
+		row = append(row, button{tr("Options"), func() { a.openOptions(*m) }})
 	}
+	a.buttonRow(1316, row...)
 }

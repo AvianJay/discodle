@@ -36,7 +36,7 @@ func TestPreviewAnonymousQuantizedAndScaled(t *testing.T) {
 	if first, ok := m.Image(); !ok || first != a {
 		t.Fatal("wrong preview selection")
 	}
-	got, err := c.Preview(a)
+	got, err := c.Preview(t.Context(), a)
 	if err != nil || got.Rect != image.Rect(0, 0, 840, 1) {
 		t.Fatal("expected aspect-preserving preview")
 	}
@@ -62,7 +62,7 @@ func TestPreviewRejectsBeforeDownload(t *testing.T) {
 		{URL: "http://cdn.discordapp.com/attachments/a", Type: "image/png"},
 		{URL: "https://user@cdn.discordapp.com/attachments/a", Type: "image/png"},
 	} {
-		if _, err := c.Preview(a); err != errImage {
+		if _, err := c.Preview(t.Context(), a); err != errImage {
 			t.Error("expected unsupported attachment")
 		}
 	}
@@ -87,7 +87,7 @@ func TestPreviewLimitsAndNoRedirect(t *testing.T) {
 			s.headers = http.Header{"Location": {"https://example.org/never"}}
 		}
 		c := scripted(t, session, s)
-		im, err := c.Preview(a)
+		im, err := c.Preview(t.Context(), a)
 		if im != nil || err == nil || tc.want != nil && err != tc.want || strings.Contains(err.Error(), "fixture") {
 			t.Error("unexpected image result or leaked URL")
 		}
@@ -123,10 +123,10 @@ func TestAnonymousIdentityImages(t *testing.T) {
 			}
 		}
 	}
-	check(c.Avatar(User{ID: "10", Avatar: "a_" + testImageHash}))
-	check(c.Icon(Item{ID: "25", Icon: testImageHash}))
-	check(c.Icon(Item{ID: "26", OwnerID: "11", Icon: testImageHash}))
-	check(c.Icon(Item{ID: "27", Group: true, Icon: testImageHash}))
+	check(c.Avatar(t.Context(), User{ID: "10", Avatar: "a_" + testImageHash}))
+	check(c.Icon(t.Context(), Item{ID: "25", Icon: testImageHash}))
+	check(c.Icon(t.Context(), Item{ID: "26", OwnerID: "11", Icon: testImageHash}))
+	check(c.Icon(t.Context(), Item{ID: "27", Group: true, Icon: testImageHash}))
 }
 
 func TestIdentityImagesRejectBeforeDownload(t *testing.T) {
@@ -136,7 +136,7 @@ func TestIdentityImagesRejectBeforeDownload(t *testing.T) {
 		{ID: "3", Icon: "a_"}, {ID: "4", Icon: "a_/foo?bar"}, {ID: "5", Icon: "/" + testImageHash[1:]},
 		{ID: "6", Icon: strings.Repeat("f", 33)},
 	} {
-		if im, err := c.Icon(item); im != nil || err != errImage {
+		if im, err := c.Icon(t.Context(), item); im != nil || err != errImage {
 			t.Error("invalid identity path accepted")
 		}
 	}
@@ -153,7 +153,7 @@ func TestIdentityImageLimits(t *testing.T) {
 		step.public = true
 		step.url = "https://cdn.discordapp.com/avatars/12/" + testImageHash + ".png?size=64"
 		c := scripted(t, session, step)
-		if im, err := c.Avatar(User{ID: "12", Avatar: testImageHash}); im != nil || err == nil || strings.Contains(err.Error(), testImageHash) {
+		if im, err := c.Avatar(t.Context(), User{ID: "12", Avatar: testImageHash}); im != nil || err == nil || strings.Contains(err.Error(), testImageHash) {
 			t.Fatal("identity image limits or privacy not enforced")
 		}
 	}
@@ -170,7 +170,7 @@ func TestRichMediaSourcePolicy(t *testing.T) {
 		if !a.Allowed() || a.Filename != "Image preview" || a.Type != "image/jpeg" {
 			t.Fatal("unsupported safe proxy")
 		}
-		if _, err := c.Preview(a); err != nil {
+		if _, err := c.Preview(t.Context(), a); err != nil {
 			t.Fatal("preview download failed")
 		}
 	}
@@ -190,7 +190,7 @@ func TestRichMediaSourcePolicy(t *testing.T) {
 		"http://media.discordapp.net" + suffix,
 		"https://user@media.discordapp.net" + suffix,
 	} {
-		if _, err := c.Preview(Attachment{URL: addr, Type: "image/jpeg"}); err == nil {
+		if _, err := c.Preview(t.Context(), Attachment{URL: addr, Type: "image/jpeg"}); err == nil {
 			t.Fatal("non-allowlisted media requested")
 		}
 	}
@@ -226,7 +226,7 @@ func TestEmojiAndStickerSources(t *testing.T) {
 		(Sticker{ID: "8", Name: "cloud", FormatType: 2}).Attachment(),
 		(Sticker{ID: "9", Name: "cloud", FormatType: 4}).Attachment(),
 	} {
-		if _, err := c.Preview(a); err != nil {
+		if _, err := c.Preview(t.Context(), a); err != nil {
 			t.Fatal("supported custom emoji or sticker failed")
 		}
 	}
@@ -234,7 +234,7 @@ func TestEmojiAndStickerSources(t *testing.T) {
 		(Emoji{ID: "7/../8"}).Attachment(), (Emoji{Name: "😂"}).Attachment(),
 		(Sticker{ID: "8", FormatType: 3}).Attachment(), (Sticker{ID: "../", FormatType: 1}).Attachment(),
 	} {
-		if _, err := c.Preview(a); err != errImage {
+		if _, err := c.Preview(t.Context(), a); err != errImage {
 			t.Fatal("unknown custom emoji or sticker accepted")
 		}
 	}

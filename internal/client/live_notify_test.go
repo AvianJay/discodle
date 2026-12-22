@@ -121,7 +121,7 @@ func TestLiveAlertRules(t *testing.T) {
 
 func TestLiveAlertDispatch(t *testing.T) {
 	c, server := loopbackGateway(t)
-	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+	l := openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
 	defer l.Close()
 	l.Watch("14", "55")
 	sendFrame(t, server, testHello)

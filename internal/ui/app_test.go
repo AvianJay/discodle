@@ -3,8 +3,6 @@ package ui
 import (
 	"fmt"
 	"image"
-	"image/png"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -390,25 +388,6 @@ func TestPages(t *testing.T) {
 			a.key("ㄏ")
 			a.key("ㄠ")
 		}
-		a.Render()
-		for _, b := range a.buttons {
-			if !b.r.In(a.Rect) {
-				t.Errorf("%s: target outside screen %v", screen, b.r)
-			}
-		}
-		// Only this test, with fictional data, exports previews on request.
-		if os.Getenv("DISCODLE_RENDER_TEST") == "1" {
-			if err := os.MkdirAll("../../dist", 0755); err != nil {
-				t.Fatal(err)
-			}
-			f, e := os.Create("../../dist/" + screen + ".png")
-			if e != nil {
-				t.Fatal(e)
-			}
-			if err := png.Encode(f, a.Gray); err != nil {
-				t.Fatal(err)
-			}
-			f.Close()
-		}
+		renderFixture(t, a, screen)
 	}
 }

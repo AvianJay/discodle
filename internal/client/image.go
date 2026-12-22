@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,22 +179,36 @@ func (m Message) Image() (Attachment, bool) {
 
 // Icon resolves a guild, group DM or direct recipient. Missing images remain
 // local monograms; don't spend a Kindle radio wakeup on a default avatar.
-func (c *Client) Icon(item Item) (*image.Gray, error) {
+func (c *Client) Icon(ctx context.Context, item Item) (*image.Gray, error) {
+	return c.sized(ctx, item, 64)
+}
+
+// Portrait is the same picture for the head of a page of its own.
+func (c *Client) Portrait(ctx context.Context, item Item) (*image.Gray, error) {
+	return c.sized(ctx, item, 160)
+}
+
+func (c *Client) sized(ctx context.Context, item Item, size int) (*image.Gray, error) {
 	switch {
 	case item.Group:
-		return c.icon("channel-icons", item.ID, item.Icon)
+		return c.icon(ctx, "channel-icons", item.ID, item.Icon, size)
 	case item.OwnerID != "":
-		return c.icon("avatars", item.OwnerID, item.Icon)
+		return c.icon(ctx, "avatars", item.OwnerID, item.Icon, size)
 	default:
-		return c.icon("icons", item.ID, item.Icon)
+		return c.icon(ctx, "icons", item.ID, item.Icon, size)
 	}
 }
 
-func (c *Client) Avatar(user User) (*image.Gray, error) {
-	return c.icon("avatars", user.ID, user.Avatar)
+func (c *Client) Avatar(ctx context.Context, user User) (*image.Gray, error) {
+	return c.icon(ctx, "avatars", user.ID, user.Avatar, 64)
 }
 
-func (c *Client) icon(kind, id, hash string) (*image.Gray, error) {
+// Badge fetches the small picture on a server tag.
+func (c *Client) Badge(ctx context.Context, t GuildTag) (*image.Gray, error) {
+	return c.icon(ctx, "guild-tag-badges", t.Guild, t.Badge, 64)
+}
+
+func (c *Client) icon(ctx context.Context, kind, id, hash string, size int) (*image.Gray, error) {
 	// Animated hashes carry an a_ prefix. Request only a static PNG frame.
 	digest := strings.TrimPrefix(hash, "a_")
 	if !valid(id) || len(digest) != 32 {
@@ -204,21 +219,23 @@ func (c *Client) icon(kind, id, hash string) (*image.Gray, error) {
 			return nil, errImage
 		}
 	}
-	addr := "https://cdn.discordapp.com/" + kind + "/" + id + "/" + hash + ".png?size=64"
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	addr := "https://cdn.discordapp.com/" + kind + "/" + id + "/" + hash + ".png?size=" + strconv.Itoa(size)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	b, err := c.download(ctx, addr, maxIconBytes)
+	b, err := c.download(ctx, addr, maxIconBytes*max(1, size/64*size/64))
 	if err != nil {
 		return nil, err
 	}
-	return grayscale(b, 128, 128*128, 64)
+	return grayscale(b, 2*size, 4*size*size, size)
 }
 
-func (c *Client) Preview(a Attachment) (*image.Gray, error) {
+// Preview fetches one picture. It runs beside the REST worker as well as on
+// it, so the caller passes the context instead of relying on Attach.
+func (c *Client) Preview(ctx context.Context, a Attachment) (*image.Gray, error) {
 	if !a.Allowed() {
 		return nil, errImage
 	}
-	b, err := c.download(context.Background(), a.URL, maxBytes)
+	b, err := c.download(ctx, a.URL, maxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +245,9 @@ func (c *Client) Preview(a Attachment) (*image.Gray, error) {
 // Construct a fresh, anonymous request, never an API request with an account
 // header. Both callers restrict the host and path before reaching this point.
 func (c *Client) download(ctx context.Context, addr string, limit int) ([]byte, error) {
+	if !c.reachable() {
+		return nil, ErrNoNetwork
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
 	if err != nil {
 		return nil, errImage

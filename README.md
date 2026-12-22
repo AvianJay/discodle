@@ -1,8 +1,18 @@
-# Discodle 0.3.9 · Paperwhite 4
+# Discodle 0.4.0 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Version 0.4.0 adds the features listed under [New in 0.4.0](#new-in-040); they ran against scripted responses only and still need a check on a Kindle and with a real account. Battery use and physical panel refresh remain unmeasured.
+
+## New in 0.4.0
+
+- **Traditional Chinese** interface and a choice of **time zone**. A Kindle clock usually runs in UTC, so times were shown hours off.
+- **Leaving works at any time.** Back and the power icon respond while Discodle connects or loads. Without a network it says so and waits, and it reconnects by itself after sleep.
+- **Profiles**, **channel and DM info**, **pinned messages**.
+- **Edit, delete and pin** messages, where you may.
+- **Mentions** with a list of names, **app commands**, a **typing** line.
+- Large emoji, real headings and italics, and labels for app activities instead of `[No text content]`.
+- **Bot** and **server tag** marks beside names.
 
 ## Install
 
@@ -63,7 +73,12 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - The **speech bubbles** at the top of the rail open DMs. Tap a server icon for channels, the **grid** for all servers, or the **gear** for settings. Tap a channel category to fold or expand it. Search filters the current list by name or category. Tap the checkmark to keep a filter, then × to clear it.
 - **Older** and **Newer** move by one screen. Each page fits the available space, groups consecutive messages from the same sender and reads from top to bottom. Tap the circular arrows to sync and return to the most recent posts. DM previews use cached conversations instead of fetching every inbox.
 - Tap the **reply arrow** beside a name or tap an individual post for full text, reply and reaction options. Tap an existing Unicode reaction chip to toggle it; black chips are yours. Tap **Image** for a grayscale preview.
-- Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Back discards a draft. Messages you send never ping the people they mention. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
+- Tap the bottom **Message** field to write, the smiley for emoji and the paper plane to send. × beside a reply removes the reference without deleting the draft. Tap inside the text to move the caret. Back discards a draft. A failed send leaves the draft in the editor; a timeout can be ambiguous, so verify before resending. No offline send queue.
+- **Mentions**: type `@` or `#` and pick from the list. Only people and roles you pick are notified; a name you type out by hand stays plain text. A reply does not notify its author unless you turn on the bell beside it, or **Settings → Chat → Notify people I reply to**.
+- **App commands**: type `/`, pick a command, fill in its fields and tap **Run command**. Nothing is sent before that. Commands that need a file have to be run in Discord. An answer that only you can see needs **Live** and is never saved.
+- **Message options**: tap a post, then **Options** (or **···**) to reply, view the profile, mention the author, use an app, edit, pin or delete. Editing is offered for your own posts, deleting for your own posts and where you may manage messages, pinning where you may pin. Deleting asks first.
+- Tap a **picture or name** for the profile. Tap the **title of a chat** for its topic, slow mode, members, your permissions and pinned messages.
+- While someone writes in the open conversation, the line below it says so. Others also see when you write, as in Discord. **Settings → Chat** turns off either.
 - **繁體中文**: tap **注音** for the Taiwanese Daqian layout. Type `ㄋㄧˇㄏㄠˇ` and choose **你好**. Use the arrows to change candidate pages. Space confirms the highlighted phrase while composing. A 141,559-phrase offline dictionary also suggests continuations. See [keyboard and prediction](docs/ime.md).
 - Tap an embed, forwarded post, system event or app card to read its paginated details. Polls use real answer IDs. Select answers, then **Submit vote**. A button or string select opens a confirmation sheet. Enable **Listen for a form** before sending if the app returns a text modal. Unsupported controls stay inactive. See [renderer and interactions](docs/renderer.md).
 - Tap a link or a link button to read its full address first. **Open in Kindle browser** then hands it to the stock browser. Tap **×** there to return to the same page. Nothing is requested from the linked site before that tap, and the browser gets no Discord session from Discodle. Live updates pause while the browser is in front. The button needs the Chromium browser of firmware 5.16.4 or later and is not drawn without it. See [browser hand-off](docs/architecture.md#kindle-browser-hand-off-037).
@@ -76,6 +91,11 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - PNG files copied into the folder over USB appear as well, up to 4 MiB, 3 megapixels and 4096 px per side.
 - **These pictures are not encrypted.** Anyone holding the Kindle or its USB cable can open them, including what other people wrote. **Settings → Screenshots** shows how many there are and deletes them all after a second tap. Signing out or erasing the local copy deletes them too; replacing the saved session with another account does not. The folder holds at most 300.
 
+## Language and time
+
+- **Settings → Language & time** offers English and 繁體中文. **Automatic** follows the Kindle, then your Discord account. The account's language is inside the encrypted copy, so on a Kindle set to another language the unlock page is English until you tap **中文** at its top. That choice alone is kept in a small plain file, `/mnt/us/discodle/language`.
+- Times use the zone you choose there, else the one set on the Kindle, else the one of your Discord account. The Kindle's own clock is not changed.
+
 ## Offline reading and power
 
 Storage is opt-in at sign-in or under **Settings → Save offline**. Choose a separate strong local passphrase of at least 10 characters. The encrypted file `/mnt/us/discodle/reading.v1` holds the session credential, account ID, names, cached messages, attachment metadata and preferences, **not** the Discord password, verification codes or passphrase. [Screenshots](#screenshots-and-pictures) are separate and not encrypted. There is no passphrase recovery. This release retains the 0.1 vault format.
@@ -84,9 +104,9 @@ An expired session prompts for sign-in without deleting the encrypted copy. Veri
 
 Unlock starts locally and connects automatically by default, including after upgrading a saved session. If you prefer to stay offline, turn off **Connect after unlock**. Read previously fetched pages in up to eight conversations, up to 80 recent messages each. Tap **Sync** to reconnect. Uncached entries, older history outside the window, previews and writing require the network. Cached content may be stale. **Clear cached messages** keeps the session.
 
-The foreground socket and heartbeats use more power than manual reading. Hiding or exiting the app disconnects it. With Live enabled, **Polling · 15s** means REST is keeping the newest visible chat page current while WebSocket delivery is unavailable. Polling stops once Live connects. This replaces the old default of no fallback in live mode. Choose Manual or 1, 5, 15 or 30 minutes to save power. With Live disabled, manual refresh is still the default. The app does not enable Wi-Fi or override sleep. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
+The foreground socket and heartbeats use more power than manual reading. Hiding or exiting the app disconnects it. With Live enabled, **Polling · 15 s** means REST is keeping the newest visible chat page current while WebSocket delivery is unavailable. Polling stops once Live connects. This replaces the old default of no fallback in live mode. Choose Manual or 1, 5, 15 or 30 minutes to save power. With Live disabled, manual refresh is still the default. The app does not enable Wi-Fi or override sleep. Without a network, a page you asked for waits and loads when Wi-Fi returns; tap **Cancel** to stop waiting. A message is never sent later by itself. It sends changed regions to X11 and requests a full clean every eight screen transitions and around image previews. **Refresh display** requests one manually. Firmware controls the waveform.
 
-Visible server and profile pictures load anonymously from Discord's CDN as small grayscale images. **Settings → Profile pictures** disables these downloads. The in-memory artwork cache disappears on exit. Missing images use locally illustrated avatars or server initials.
+Visible server and profile pictures load anonymously from Discord's CDN as small grayscale images. **Settings → Chat → Profile pictures** disables these downloads. The in-memory artwork cache disappears on exit. Missing images use locally illustrated avatars or server initials.
 
 The **power icon** closes the process, not the server session. Exit rather than suspend to lock the vault. **Settings → Sign out** offers Discord logout plus erasure, or local erasure only. A locked vault can also be removed on the unlock screen. Sign out before uninstalling with `/var/local/kmc/bin/kpm uninstall discodle`. Uninstall deliberately leaves any remaining vault and screenshots in place across upgrades.
 
@@ -98,7 +118,7 @@ Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-s
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, uploads other than PNG pictures, or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, uploads other than PNG pictures, or official unread-state sync. Font coverage, bidirectional layout and complex scripts are incomplete.
 
 ## Build
 

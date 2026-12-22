@@ -23,9 +23,12 @@ type Live struct {
 	cancel  context.CancelFunc
 	events  chan LiveEvent
 	changed chan struct{}
+	asked   chan struct{}
 	mu      sync.Mutex
 	target  watchTarget
-	reason  string // worker-only, local diagnostic labels, never remote text
+	ask     memberSearch
+	reason  string      // worker-only, local diagnostic labels, never remote text
+	online  func() bool // as Client.Online
 	// Worker-only, from READY and settings updates. See live_notify.go.
 	self  string
 	rules map[string]*alertRule
@@ -33,7 +36,8 @@ type Live struct {
 
 // Only a small, complete post can carry content: one in the selected
 // conversation, or one that notifies the reader (Alert). Other events are
-// invalidation hints for the UI's rate-limited refresh path.
+// invalidation hints for the UI's rate-limited refresh path. An ephemeral
+// post always carries its content, as it can never be read back over REST.
 type LiveEvent struct {
 	Kind, GuildID, ChannelID, MessageID string
 	Reason                              string
@@ -42,14 +46,22 @@ type LiveEvent struct {
 	// Alert marks a DM from someone else or a server post that mentions this
 	// account, after the mutes set on Discord. Group is a group DM.
 	Alert, Mention, Group bool
+	// Session comes with CONNECTED. An interaction that names it gets its
+	// answers here, each carrying the Nonce of the request.
+	Session, Nonce string
+	Form           *Modal   // INTERACTION_MODAL_CREATE
+	Choices        []Choice // SUGGESTIONS
+	People         []User   // MEMBERS, or who TYPING_START is about
 }
 
 type watchTarget struct{ guild, channel string }
 
+type memberSearch struct{ guild, name, nonce string }
+
 // StartLive takes the credential snapshot synchronously on the UI thread.
 // Call Close when hiding the window, signing out or changing accounts.
 func (c *Client) StartLive() *Live {
-	return startLive(c.token, dialGateway)
+	return openLive(c.token, c.Online, dialGateway)
 }
 
 // Only the public product identity is sent during the upgrade. Login
@@ -84,9 +96,9 @@ func dialGateway(ctx context.Context, url string) (*websocket.Conn, bool, string
 
 type liveDial func(context.Context, string) (connection *websocket.Conn, terminal bool, reason string)
 
-func startLive(token string, dial liveDial) *Live {
+func openLive(token string, online func() bool, dial liveDial) *Live {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &Live{cancel: cancel, events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1)}
+	l := &Live{cancel: cancel, events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), asked: make(chan struct{}, 1), online: online}
 	go l.run(ctx, token, dial)
 	return l
 }
@@ -113,6 +125,28 @@ func (l *Live) Watch(guildID, channelID string) {
 	}
 }
 
+// Search asks who in a server has a name that starts like this. Only the
+// latest question is kept, and it goes out at a limited pace. The answer is a
+// MEMBERS event with the same nonce, or nothing at all.
+func (l *Live) Search(guild, name, nonce string) {
+	if !valid(guild) || name == "" || len(name) > 100 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ask = memberSearch{guild, name, nonce}
+	select {
+	case l.asked <- struct{}{}:
+	default:
+	}
+}
+
+func (l *Live) question() memberSearch {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ask
+}
+
 func (l *Live) current() watchTarget {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -129,6 +163,14 @@ func (l *Live) hint(e LiveEvent) {
 		e = LiveEvent{Kind: "RESYNC"}
 	}
 	l.events <- e
+}
+
+// offer is for events that are worthless a moment later. They never crowd out
+// a post, and losing one does not call for a refresh.
+func (l *Live) offer(e LiveEvent) {
+	if len(l.events) < cap(l.events)-3 {
+		l.events <- e
+	}
 }
 
 func (l *Live) status(e LiveEvent) {
@@ -177,11 +219,72 @@ const (
 	stopLive
 )
 
+// NoNetwork is the reason reported while the device itself is offline.
+const NoNetwork = "No network"
+
+const (
+	networkPoll = 3 * time.Second  // while waiting for Wi-Fi
+	networkRest = 10 * time.Second // after a minute of that
+	missedLimit = time.Minute      // between dials that never reach Discord
+	brokenLimit = 5 * time.Minute  // between connections that end early
+)
+
+func (l *Live) reachable() bool { return l.online == nil || l.online() }
+
+// awaitNetwork holds back until the device has a network. A dial without one
+// cannot work, and must not count against the pace of real attempts.
+func (l *Live) awaitNetwork(ctx context.Context) bool {
+	for n := 0; !l.reachable(); n++ {
+		if n == 0 {
+			l.reason = NoNetwork
+			l.status(LiveEvent{Kind: "DISCONNECTED", Reason: l.reason})
+		}
+		rest := networkPoll
+		if n >= 20 {
+			rest = networkRest
+		}
+		select {
+		case <-time.After(rest):
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// pause waits before the next dial, but not past the moment Wi-Fi returns.
+func (l *Live) pause(ctx context.Context, wait time.Duration) bool {
+	down := false
+	for until := time.Now().Add(wait); ; {
+		left := time.Until(until)
+		if left <= 0 {
+			return ctx.Err() == nil
+		}
+		if l.online != nil {
+			left = min(left, networkPoll)
+		}
+		select {
+		case <-time.After(left):
+		case <-ctx.Done():
+			return false
+		}
+		if !l.reachable() {
+			down = true
+		} else if down {
+			return true
+		}
+	}
+}
+
 func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 	defer close(l.events)
 	var session liveSession
 	l.reason = "No session"
-	for attempt := 0; safeSession(token) && ctx.Err() == nil; attempt++ {
+	// A dial that fails on the way costs Discord nothing and goes on once a
+	// minute. A connection that opens and ends early is an IDENTIFY each time,
+	// so after four quick tries those wait five minutes.
+	missed, broken := 0, 0
+	for safeSession(token) && l.awaitNetwork(ctx) {
 		start := time.Now()
 		conn, terminal, reason := dial(ctx, gatewayAddress(session.resumeURL))
 		l.reason = reason
@@ -199,16 +302,20 @@ func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 			session = liveSession{}
 		}
 		if time.Since(start) >= 2*time.Minute {
-			attempt = 0
+			missed, broken = 0, 0
 		}
-		if attempt >= 4 {
-			break
+		var wait time.Duration
+		if conn == nil {
+			wait = min(5*time.Second<<min(missed, 5), missedLimit)
+			missed++
+		} else {
+			wait = 5 * time.Second << broken
+			if broken++; broken > 4 {
+				broken, wait = 4, brokenLimit
+			}
 		}
 		l.status(LiveEvent{Kind: "DISCONNECTED", Reason: l.reason})
-		wait := (5 * time.Second << attempt) + rand.N(2*time.Second)
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
+		if !l.pause(ctx, wait+rand.N(2*time.Second)) {
 			return
 		}
 	}
@@ -230,6 +337,8 @@ type liveData struct {
 	Guild     string       `json:"guild_id"`
 	Channel   string       `json:"channel_id"`
 	Message   string       `json:"message_id"`
+	Person    string       `json:"user_id"`
+	Nonce     liveNonce    `json:"nonce"`
 	Interval  int          `json:"heartbeat_interval"`
 	Session   string       `json:"session_id"`
 	ResumeURL string       `json:"resume_gateway_url"`
@@ -237,6 +346,18 @@ type liveData struct {
 	Settings  liveSettings `json:"user_guild_settings"`
 	resumable bool
 	body      []byte
+}
+
+// A post can carry any kind of nonce. Only this app's own are strings that
+// matter, and an odd one must not spoil the event it hangs on.
+type liveNonce string
+
+func (n *liveNonce) UnmarshalJSON(b []byte) error {
+	var s string
+	if len(b) <= 128 && json.Unmarshal(b, &s) == nil {
+		*n = liveNonce(s)
+	}
+	return nil
 }
 
 func (d *liveData) UnmarshalJSON(b []byte) error {
@@ -253,7 +374,7 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 		*d = liveData{} // Unrelated events can use different ID types.
 		return nil
 	}
-	if len(b) <= 32<<10 && d.Channel != "" && d.ID != "" {
+	if len(b) <= 32<<10 && (d.Channel != "" && (d.ID != "" || d.Person != "" && d.Message == "") || d.Nonce != "") {
 		d.body = append([]byte(nil), b...)
 	}
 	if d.Session == "" && bytes.Contains(b, []byte(`"channel_overrides"`)) {
@@ -277,6 +398,15 @@ func (l *Live) dispatch(kind string, d liveData) {
 			return
 		}
 		watched := d.Channel == w.channel && d.Guild == w.guild
+		if kind == "MESSAGE_CREATE" || kind == "MESSAGE_UPDATE" {
+			if m := d.ephemeral(); m != nil {
+				// It names no server, although it belongs to the open channel.
+				if d.Channel == w.channel && (d.Guild == "" || watched) {
+					l.hint(LiveEvent{Kind: kind, GuildID: w.guild, ChannelID: w.channel, MessageID: m.ID, NewMessage: m})
+				}
+				return
+			}
+		}
 		notify := false
 		if kind == "MESSAGE_CREATE" {
 			notify, e.Mention, e.Group = l.alert(&d, time.Now())
@@ -335,10 +465,71 @@ func (l *Live) dispatch(kind string, d liveData) {
 		}
 		e.FavoriteDMs = d.Settings.favorites
 	case "USER_SETTINGS_PROTO_UPDATE", "USER_SETTINGS_UPDATE":
+	case "TYPING_START":
+		if d.Channel != w.channel || d.Guild != w.guild || !valid(d.Person) || d.Person == l.self {
+			return
+		}
+		var who struct{ Member GuildMember }
+		if json.Unmarshal(d.body, &who) != nil || who.Member.User.ID != d.Person {
+			who.Member.User = User{ID: d.Person}
+		}
+		e.People = []User{who.Member.User}
+		l.offer(e)
+		return
+	case "GUILD_MEMBERS_CHUNK":
+		var found struct{ Members []GuildMember }
+		if d.Nonce == "" || json.Unmarshal(d.body, &found) != nil {
+			return
+		}
+		e.Kind, e.Nonce = "MEMBERS", string(d.Nonce)
+		for _, m := range found.Members {
+			if m.User.ID != "" && len(e.People) < searchLimit {
+				e.People = append(e.People, m.User)
+			}
+		}
+		l.offer(e)
+		return
+	case "INTERACTION_SUCCESS", "INTERACTION_FAILURE":
+		if d.Nonce == "" {
+			return
+		}
+		e.Nonce = string(d.Nonce)
+	case "INTERACTION_MODAL_CREATE":
+		if d.Nonce == "" {
+			return
+		}
+		e.Nonce = string(d.Nonce)
+		var form Modal
+		if json.Unmarshal(d.body, &form) == nil && valid(form.ID) && form.CustomID != "" {
+			e.Form = &form // Without one, the UI says the form needs Discord.
+		}
+	case "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE":
+		var found struct{ Choices []wireChoice }
+		if d.Nonce == "" || json.Unmarshal(d.body, &found) != nil {
+			return
+		}
+		e.Kind, e.Nonce, e.Choices = "SUGGESTIONS", string(d.Nonce), choicesOf(found.Choices)
 	default:
 		return
 	}
 	l.hint(e)
+}
+
+const searchLimit = 8
+
+// ephemeral returns a post only this account can see, or nil for any other.
+func (d *liveData) ephemeral() *Message {
+	var head struct {
+		Flags uint64 `json:"flags"`
+	}
+	if json.Unmarshal(d.body, &head) != nil || head.Flags&FlagEphemeral == 0 {
+		return nil
+	}
+	var m Message
+	if json.Unmarshal(d.body, &m) != nil || !valid(m.ID) || !valid(m.Author.ID) || m.Timestamp.IsZero() || m.ChannelID != d.Channel {
+		return nil
+	}
+	return &m
 }
 
 func liveReadFailure(err error) liveResult {
@@ -404,7 +595,7 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 		return true
 	}
 	var interval time.Duration
-	var beat, subscribe <-chan time.Time
+	var beat, subscribe, search <-chan time.Time
 	timeout := time.After(12 * time.Second)
 	stage := "HELLO"
 	ready, pending := false, false
@@ -448,6 +639,16 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 				// this first subscription. Ask the UI to reconcile once.
 				l.hint(LiveEvent{Kind: "SUBSCRIBED", GuildID: w.guild})
 				subscribe = time.After(time.Second) // Coalesce rapid navigation.
+			}
+		case <-l.asked:
+			if ready && search == nil {
+				search = time.After(700 * time.Millisecond)
+			}
+		case <-search:
+			search = nil
+			if q := l.question(); q.guild == l.current().guild && !send(8, map[string]any{"guild_id": []string{q.guild},
+				"query": q.name, "limit": searchLimit, "presences": false, "nonce": q.nonce}) {
+				return reconnectLive
 			}
 		case f := <-frames:
 			if f.err != nil {
@@ -520,7 +721,7 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 					stage = "WS"
 					ready, timeout = true, nil
 					subscribe = time.After(0)
-					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings.favorites})
+					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings.favorites, Session: s.id})
 				} else if ready {
 					l.dispatch(f.T, f.D)
 				}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -268,7 +269,7 @@ func (a *App) Screenshot() bool {
 	frame := image.NewGray(a.Rect)
 	copy(frame.Pix, a.Pix)
 	s.saving = true
-	dir, now, erased := s.dir, time.Now(), s.erased
+	dir, now, erased := s.dir, here(time.Now()), s.erased
 	go func() {
 		n, path, err := saveShot(dir, frame, now)
 		a.Ready <- func() {
@@ -289,7 +290,7 @@ func (a *App) Screenshot() bool {
 			case n == 1:
 				a.toast("Screenshot saved", "Send it with the picture button beside Message.")
 			default:
-				a.toast("Screenshot saved", fmt.Sprintf("%d in the folder.", n))
+				a.toast("Screenshot saved", trf("%d in the folder.", n))
 			}
 		}
 	}()
@@ -312,13 +313,14 @@ func (a *App) drawToast() {
 	a.round(14, 10, Width-28, 126, 36, black)
 	a.round(18, 14, Width-36, 118, 32, white)
 	a.icon("image", 82, 73, 58, black)
-	a.text(146, 63, -33, a.fit(s.toast, -33, 880))
-	a.label(146, 109, 29, a.fit(s.detail, 29, 880), secondary)
+	a.text(146, 63, -33, a.fit(tr(s.toast), -33, 880))
+	a.label(146, 109, 29, a.fit(tr(s.detail), 29, 880), secondary)
 	// It says something and does nothing: a tap only puts it away, and never
 	// reaches the header control or the banner underneath.
 	under := append([]target(nil), a.buttons...)
 	a.buttons = a.buttons[:0]
 	a.hit(0, 0, Width, bannerHeight, func() { s.toast, s.toastDue = "", nil })
+	a.flag(free)
 	a.buttons = append(a.buttons, under...)
 }
 
@@ -348,16 +350,16 @@ func (a *App) shotStats() (int, int64) {
 func (a *App) shotsRow(y int) {
 	s := &a.shots
 	n, size := a.shotStats()
-	caption := fmt.Sprintf("%d saved  ·  %s  ·  Tap to delete all", n, shotSize(size))
+	caption := trf("%d saved  ·  %s  ·  Tap to delete all", n, shotSize(size))
 	switch {
 	case n == 0 && !a.Gesture:
-		caption = "The two-finger gesture is unavailable here."
+		caption = tr("The two-finger gesture is unavailable here.")
 	case n == 0:
-		caption = "Swipe down twice with two fingers to save one."
+		caption = tr("Swipe down twice with two fingers to save one.")
 	case s.confirm:
-		caption = fmt.Sprintf("Tap again to delete all %d pictures.", n)
+		caption = trf("Tap again to delete all %d pictures.", n)
 	}
-	a.settingRow(y, "Screenshots", caption, "image", func() {
+	a.settingRow(y, tr("Screenshots"), caption, "image", func() {
 		switch {
 		case n == 0:
 			a.notice = "No screenshots to delete."
@@ -365,7 +367,7 @@ func (a *App) shotsRow(y int) {
 			s.confirm = true
 		default:
 			dir := s.dir
-			a.work("Deleting screenshots…", func() func() {
+			a.local("Deleting screenshots…", func() func() {
 				err := clearShots(dir)
 				return func() {
 					s.confirm, s.stale = false, true
@@ -400,7 +402,7 @@ func (a *App) loadPictures() {
 	for k, v := range s.thumbs {
 		have[k] = v
 	}
-	a.work("Loading pictures…", func() func() {
+	a.peek("Loading pictures…", func() func() {
 		list := listShots(dir)
 		const per = shotCols * shotRows
 		page = max(0, min(page, (len(list)-1)/per))
@@ -436,8 +438,8 @@ func (a *App) framePicture(im *image.Gray, x, y, w, h int) {
 
 func (a *App) picturesView() {
 	s := &a.shots
-	a.top("Send a picture", "", a.closePictures, nil)
-	a.label(margin, 208, 30, a.fit("To "+a.roomLabel()+"   ·   tap one to preview it first", 30, space), secondary)
+	a.top(tr("Send a picture"), "", a.closePictures, nil)
+	a.label(margin, 208, 30, a.fit(trf("To %s", a.roomLabel())+"   ·   "+tr("tap one to preview it first"), 30, space), secondary)
 	const per = shotCols * shotRows
 	pages := max(1, (len(s.list)+per-1)/per)
 	s.page = min(s.page, pages-1)
@@ -450,20 +452,18 @@ func (a *App) picturesView() {
 		} else {
 			a.round(x, y, shotW, shotH, 18, mist)
 			a.icon("image", x+shotW/2, y+shotH/2-20, 72, quiet)
-			a.center(x+shotW/2, y+shotH/2+62, 27, "Cannot be shown", secondary)
+			a.center(x+shotW/2, y+shotH/2+62, 27, tr("Cannot be shown"), secondary)
 		}
-		a.center(x+shotW/2, y+shotH+44, 28, sh.at.Local().Format("Jan 2  ·  15:04"), secondary)
+		a.center(x+shotW/2, y+shotH+44, 28, shortDate(sh.at)+"  ·  "+clock(sh.at), secondary)
 	}
 	if len(s.list) == 0 && a.busy == "" {
 		a.icon("image", 536, 520, 104, secondary)
-		a.center(536, 664, -42, "No pictures yet", black)
-		caption := []string{"Swipe down twice with two fingers on any", "page to save it as a screenshot."}
+		a.center(536, 664, -42, tr("No pictures yet"), black)
+		caption := tr("Swipe down twice with two fingers on any page to save it as a screenshot.")
 		if !a.Gesture {
-			caption = []string{"The two-finger gesture is unavailable here.", "PNG files copied into the folder still appear."}
+			caption = tr("The two-finger gesture is unavailable here. PNG files copied into the folder still appear.")
 		}
-		for i, line := range caption {
-			a.center(536, 733+i*48, 31, line, secondary)
-		}
+		a.paragraph(536, 733, 31, 48, 690, caption, secondary)
 	}
 	var prev, next func()
 	if s.page > 0 {
@@ -473,16 +473,16 @@ func (a *App) picturesView() {
 		next = func() { s.page++; a.loadPictures() }
 	}
 	a.fill(margin, 1312, space, 2, light)
-	info := fmt.Sprintf("%d / %d", s.page+1, pages)
+	info := fmtPages(s.page, pages)
 	if len(s.list) > 0 {
-		info = fmt.Sprintf("%d pictures   ·   %s", len(s.list), info)
+		info = trf("%d pictures", len(s.list)) + "   ·   " + info
 	}
 	a.pager(27, 1018, 1374, false, info, prev, next)
 }
 
 func (a *App) pickPicture(sh shot) {
 	dir := a.shots.dir
-	a.work("Opening picture…", func() func() {
+	a.peek("Opening picture…", func() func() {
 		im := loadPicture(filepath.Join(dir, sh.name), space, fullH)
 		return func() {
 			if im == nil {
@@ -499,7 +499,7 @@ func (a *App) pickPicture(sh shot) {
 func (a *App) pictureView() {
 	s := &a.shots
 	back := func() { s.full = nil; a.move("pictures"); a.full = true; a.loadPictures() }
-	a.top("Send this picture?", "trash", back, func() {
+	a.top(tr("Send this picture?"), "trash", back, func() {
 		if os.Remove(filepath.Join(s.dir, s.pick.name)) != nil {
 			a.notice = "Could not delete this picture."
 			return
@@ -516,17 +516,17 @@ func (a *App) pictureView() {
 	} else {
 		a.center(536, 1242, 28, a.fit(s.pick.name+"   ·   "+shotSize(s.pick.size), 28, space), secondary)
 	}
-	a.pill(margin, 1291, space, 110, a.fit("Send to "+a.roomLabel(), -32, space-80), true, a.sendPicture)
+	a.pill(margin, 1291, space, 110, a.fit(trf("Send to %s", a.roomLabel()), -32, space-80), true, a.sendPicture)
 }
 
 // Only this tap uploads, and only the file that was just previewed.
 func (a *App) sendPicture() {
 	sh, dir, id, dm := a.shots.pick, a.shots.dir, a.room.ID, a.server.ID == "dm"
-	a.work("Sending picture…", func() func() {
+	a.write("Sending picture…", sendUncertain, func(_ context.Context, api *client.Client) func() {
 		data, err := readPicture(filepath.Join(dir, sh.name))
 		var m client.Message
 		if err == nil {
-			m, err = a.api.SendPicture(id, uploadName(sh.name), data)
+			m, err = api.SendPicture(id, uploadName(sh.name), data)
 		}
 		return func() {
 			switch {
@@ -534,9 +534,9 @@ func (a *App) sendPicture() {
 			case errors.Is(err, client.ErrDenied):
 				a.notice = "Pictures are not allowed in this channel."
 				return
-			case errors.Is(err, client.ErrOffline):
-				a.offline = true
-				a.notice = "Send uncertain. Check history before retry."
+			case err == client.ErrOffline:
+				a.offline, a.lost = true, true
+				a.notice = sendUncertain
 				return
 			default:
 				a.fail(err)

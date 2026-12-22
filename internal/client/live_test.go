@@ -99,7 +99,7 @@ const testReady = `{"op":0,"s":1,"t":"READY","d":{"session_id":"loopback","resum
 
 func TestLiveForegroundSocket(t *testing.T) {
 	client, server := loopbackGateway(t)
-	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return client, false, "" })
+	l := openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return client, false, "" })
 	defer l.Close()
 	l.Watch("14", "55")
 	sendFrame(t, server, testHello)
@@ -232,7 +232,7 @@ func TestLiveCloseAndBackoff(t *testing.T) {
 	l := New("").StartLive()
 	expectLive(t, l, "STOPPED")
 	expectStopped(t, l)
-	l = startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return nil, false, "DNS" })
+	l = openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return nil, false, "DNS" })
 	if expectLive(t, l, "DISCONNECTED").Reason != "DNS" {
 		t.Fatal("lost safe connection diagnostic")
 	}
@@ -256,7 +256,7 @@ func TestLiveCloseAndBackoff(t *testing.T) {
 
 func TestLiveZeroSequenceAndLargeReady(t *testing.T) {
 	c, server := loopbackGateway(t)
-	l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+	l := openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
 	defer l.Close()
 	sendFrame(t, server, testHello)
 	expectOp(t, server, 2)
@@ -281,7 +281,7 @@ func TestLiveZeroSequenceAndLargeReady(t *testing.T) {
 func TestLiveDiagnostics(t *testing.T) {
 	for _, seq := range []string{"null", "-1"} {
 		c, server := loopbackGateway(t)
-		l := startLive(t.Name(), func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+		l := openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
 		sendFrame(t, server, testHello)
 		expectOp(t, server, 2)
 		sendFrame(t, server, strings.Replace(testReady, `"s":1`, `"s":`+seq, 1))

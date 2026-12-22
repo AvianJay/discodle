@@ -1,9 +1,7 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"discodle/internal/client"
@@ -83,7 +81,7 @@ func (a *App) shortcutStrip(top int) {
 	a.fill(0, top, Width, keyTop-top, white)
 	a.fill(0, top, Width, 2, light)
 	if a.keyboard == "emoji" {
-		for i, title := range []string{"Popular", "Faces", "Nature", "Food"} {
+		for i, title := range []string{tr("Popular"), tr("Faces"), tr("Nature"), tr("Food")} {
 			x := 16 + i*260
 			if a.emojiPage == i {
 				a.round(x+8, top+26, 244, 88, 44, mist)
@@ -151,7 +149,9 @@ func (a *App) cap(x, y, w, h int, k, hint string, control bool) {
 	case "emoji":
 		a.icon("smile", cx, cy, 43, fg)
 	case "Space":
-		a.center(cx, cy+10, 29, "Space", fg)
+		a.center(cx, cy+10, 29, tr("Space"), fg)
+	case "Clear":
+		a.center(cx, cy+11, 31, tr("Clear"), fg)
 	case "ˉ":
 		a.toneMark(cx, cy-17, k)
 		a.center(cx, cy+30, 23, "一聲", fg)
@@ -357,19 +357,22 @@ func (a *App) credentials() {
 		}
 		icon = "close"
 	}
-	a.tool(icon, 989, 84, 45, exit)
-	title, caption, action := "Welcome back", "Sign in to your Discord account.", "Sign in"
+	a.exit(icon, 989, 84, 45, exit)
+	if a.screen != "save" {
+		a.languageButton(820, 84)
+	}
+	title, caption, action := tr("Welcome back"), tr("Sign in to your Discord account."), tr("Sign in")
 	run := a.signIn
 	switch a.screen {
 	case "login":
 		if a.reauth {
-			title, caption = "Sign in again", "Close to return to your offline copy."
+			title, caption = tr("Sign in again"), tr("Close to return to your offline copy.")
 		}
 	case "unlock":
-		title, caption, action = "Unlock Discodle", "Open your saved conversations on this Kindle.", "Unlock"
+		title, caption, action = tr("Unlock Discodle"), tr("Open your saved conversations on this Kindle."), tr("Unlock")
 		run = func() { a.storage(false) }
 	case "save":
-		title, caption, action = "Save for offline use", "Use a local passphrase, not your Discord password.", "Save securely"
+		title, caption, action = tr("Save for offline use"), tr("Use a local passphrase, not your Discord password."), tr("Save securely")
 		run = func() { a.storage(true) }
 	}
 	top := 224
@@ -390,81 +393,25 @@ func (a *App) credentials() {
 	a.center(536, top+64, 32, caption, secondary)
 	switch a.screen {
 	case "login":
-		a.input(top+125, "login", "Email or phone", a.field != "login")
-		a.input(top+260, "password", "Password", true)
+		a.input(top+125, "login", tr("Email or phone"), a.field != "login")
+		a.input(top+260, "password", tr("Password"), true)
 	case "unlock":
-		a.input(top+186, "pass", "Local passphrase", true)
+		a.input(top+186, "pass", tr("Local passphrase"), true)
 	case "save":
-		a.input(top+125, "pass", "New passphrase · 10+ characters", true)
-		a.input(top+260, "confirm", "Repeat passphrase", true)
+		a.input(top+125, "pass", tr("New passphrase · 10+ characters"), true)
+		a.input(top+260, "confirm", tr("Repeat passphrase"), true)
 	}
 	a.pill(283, top+419, 506, 106, action, true, run)
 	a.authFeedback(top + 565)
 	if a.field == "" {
 		switch a.screen {
 		case "login":
-			a.center(536, 1298, 29, "Unofficial client · Sign-in may risk your account.", secondary)
-			a.center(536, 1351, 29, "Discodle "+client.Version+"  ·  Your password is never saved.", secondary)
+			a.center(536, 1298, 29, tr("Unofficial client · Sign-in may risk your account."), secondary)
+			a.center(536, 1351, 29, "Discodle "+client.Version+"  ·  "+tr("Your password is never saved."), secondary)
 		case "unlock":
-			a.center(536, 1305, -30, "Remove saved session", black)
+			a.center(536, 1305, -30, tr("Remove saved session"), black)
 			a.hit(264, 1246, 544, 99, func() { a.returnTo = "unlock"; a.move("remove") })
 		}
 	}
-	a.keys()
-}
-func (a *App) compose() {
-	cancel := func() { a.draft = ""; a.reply = ""; a.move("messages") }
-	a.chatHeader(cancel)
-	a.label(853, 84, 27, fmt.Sprintf("%d / 2000", len(utf16.Encode([]rune(a.draft)))), secondary)
-	h := a.book()
-	if len(h.Messages) > 0 {
-		m := h.Messages[0]
-		if a.reply != "" {
-			m = a.selected
-		}
-		a.author(205, m, false)
-		ls := a.lines(messageText(m), 35, chatW)
-		for i, s := range ls[:min(3, len(ls))] {
-			if i == 2 && len(ls) > 3 {
-				s = a.fit(s, 35, chatW-45) + "…"
-			}
-			a.text(chatX, 296+i*48, 35, s)
-		}
-	}
-	if a.reply != "" {
-		a.icon("reply", 73, 469, 37, secondary)
-		a.text(117, 480, -29, a.fit("Replying to "+a.selected.Author.Display(), -29, 785))
-		a.tool("close", 989, 465, 36, func() { a.reply = "" })
-	}
-	a.round(35, 531, 881, 144, 47, mist)
-	a.icon("smile", 101, 602, 51, secondary)
-	a.hit(41, 540, 110, 121, func() {
-		if a.keyboard == "emoji" {
-			a.key("ABC")
-		} else {
-			a.key("emoji")
-		}
-	})
-	if a.draft == "" {
-		a.label(159, 614, 35, "Write a message…", secondary)
-	} else {
-		lines := a.lines(a.draft+"|", 35, 711)
-		visible := lines[max(0, len(lines)-2):]
-		for i, l := range visible {
-			a.text(159, 614-(len(visible)-1)*25+i*49, 35, l)
-		}
-	}
-	tone := uint8(black)
-	if strings.TrimSpace(a.draft) == "" && a.ime.Preedit() == "" {
-		tone = quiet
-	}
-	a.round(940, 552, 103, 103, 52, tone)
-	a.icon("send", 991, 603, 51, white)
-	a.hit(932, 538, 123, 130, func() {
-		if a.commitIME() {
-			a.post()
-		}
-	})
-	a.noticeAt(536, 723, space)
 	a.keys()
 }

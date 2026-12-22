@@ -5,7 +5,7 @@ import "testing"
 func TestPreferenceSurfaces(t *testing.T) {
 	a := testApp(t)
 	a.offline = true
-	for _, screen := range []string{"settings", "connection", "lists", "notify"} {
+	for _, screen := range []string{"settings", "connection", "lists", "notify", "chat", "place", "zones"} {
 		a.move(screen)
 		renderFixture(t, a, "preferences-"+screen)
 		if len(a.buttons) == 0 {
@@ -58,20 +58,32 @@ func TestPreferenceNavigation(t *testing.T) {
 		t.Fatal("could not enable live updates or connect on unlock")
 	}
 	tap(64, 75, "settings")
-	tap(400, 580, "notify")
+	tap(400, 495, "notify")
 	tap(64, 75, "settings")
-	tap(962, 730, "settings")
-	if !a.db.HideIcons {
-		t.Fatal("profile pictures switch did not turn off")
+	tap(400, 610, "chat")
+	for y, set := range map[int]*bool{250: &a.db.NoTyping, 400: &a.db.QuietTyping, 560: &a.db.PingReplies, 765: &a.db.HideIcons} {
+		tap(962, y, "chat")
+		if !*set {
+			t.Fatal("chat switch at ", y, " did not change")
+		}
+		tap(962, y, "chat")
+		if *set {
+			t.Fatal("chat switch at ", y, " did not change back")
+		}
 	}
-	tap(400, 885, "save")
+	tap(64, 75, "settings")
+	tap(400, 800, "place")
+	tap(400, 1010, "zones")
+	tap(64, 75, "place")
+	tap(64, 75, "settings")
+	tap(400, 920, "save")
 	tap(989, 84, "settings")
 	a.Clean()
-	tap(400, 1049, "settings")
+	tap(400, 1150, "settings")
 	if !a.Clean() {
 		t.Fatal("manual screen refresh did not request a clean")
 	}
-	tap(400, 1209, "remove")
+	tap(400, 1270, "remove")
 	tap(64, 75, "settings")
 	tap(64, 75, "guilds")
 }

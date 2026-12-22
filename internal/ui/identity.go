@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"math"
@@ -17,7 +19,10 @@ import (
 type iconJob struct {
 	key   string
 	item  client.Item
+	large bool // for the head of a page about this item
 	media *client.Attachment
+	limit int // the longer side of media, as kept
+	tag   *client.GuildTag
 }
 type cachedIcon struct {
 	img   *image.Gray
@@ -29,7 +34,7 @@ type identityStore struct {
 	order        []string
 	wanted       []iconJob
 	loading      bool
-	stop         chan struct{}
+	stop         context.CancelFunc
 }
 
 func (s *identityStore) put(key string, img *image.Gray) {
@@ -45,47 +50,61 @@ func (s *identityStore) put(key string, img *image.Gray) {
 	}
 	s.cache[key] = cachedIcon{img, time.Now().Add(10 * time.Minute)}
 }
+
+// miss remembers a picture that got no answer, for a short while only: it is
+// the connection that failed, not the picture that is missing.
+func (s *identityStore) miss(key string) {
+	s.put(key, nil)
+	s.cache[key] = cachedIcon{retry: time.Now().Add(20 * time.Second)}
+}
 func (s *identityStore) cancel() {
 	if s.stop != nil {
-		close(s.stop)
+		s.stop()
 		s.stop = nil
 	}
 }
 func (a *App) fetchIcons() {
 	s := &a.pics
-	if a.offline || a.hidden || a.db.Session == "" || len(s.wanted) == 0 || s.loading || a.busy != "" || a.db.HideIcons {
+	if a.offline || a.hidden || a.db.Session == "" || len(s.wanted) == 0 || s.loading || a.busy != "" || a.db.HideIcons || !a.online() {
 		return
 	}
-	stop := make(chan struct{})
+	ctx, stop := context.WithCancel(context.Background())
 	s.stop = stop
 	s.loading = true
 	api := a.api
 	jobs := append([]iconJob(nil), s.wanted[:min(6, len(s.wanted))]...)
 	go func() {
 		out := map[string]*image.Gray{}
+		lost := ""
 		for _, j := range jobs {
-			select {
-			case <-stop:
-				goto finished
-			default:
+			if ctx.Err() != nil {
+				break
 			}
 			if _, exists := out[j.key]; exists {
 				continue
 			}
 			var im *image.Gray
 			var err error
-			if j.media != nil {
-				im, err = api.Preview(*j.media)
-				im = smallImage(im, 64)
-			} else {
-				im, err = api.Icon(j.item)
+			switch {
+			case j.media != nil:
+				im, err = api.Preview(ctx, *j.media)
+				im = smallImage(im, j.limit)
+			case j.tag != nil:
+				im, err = api.Badge(ctx, *j.tag)
+			case j.large:
+				im, err = api.Portrait(ctx, j.item)
+			default:
+				im, err = api.Icon(ctx, j.item)
 			}
-			out[j.key] = im
-			if err == client.ErrOffline {
+			if errors.Is(err, client.ErrOffline) {
+				if ctx.Err() == nil {
+					lost = j.key
+				}
 				break
 			}
+			out[j.key] = im
 		}
-	finished:
+		stop()
 		a.Ready <- func() {
 			if a.api != api {
 				return
@@ -96,25 +115,50 @@ func (a *App) fetchIcons() {
 				for key, im := range out {
 					s.put(key, im)
 				}
+				if lost != "" {
+					s.miss(lost)
+				}
 			}
 		}
 	}()
 }
-func (a *App) iconFor(item client.Item) *image.Gray {
-	if item.Icon == "" || a.db.HideIcons {
+
+// picture returns what is cached, or notes the job for the next batch.
+func (a *App) picture(j iconJob) *image.Gray {
+	if a.db.HideIcons {
 		return nil
 	}
-	key := "guild:" + item.ID + ":" + item.Icon
-	if item.OwnerID != "" {
-		key = "user:" + item.OwnerID + ":" + item.Icon
-	} else if item.Group {
-		key = "group:" + item.ID + ":" + item.Icon
-	}
-	if entry, ok := a.pics.cache[key]; ok && (entry.img != nil || time.Now().Before(entry.retry)) {
+	if entry, ok := a.pics.cache[j.key]; ok && (entry.img != nil || time.Now().Before(entry.retry)) {
 		return entry.img
 	}
-	a.pics.wanted = append(a.pics.wanted, iconJob{key: key, item: item})
+	a.pics.wanted = append(a.pics.wanted, j)
 	return nil
+}
+func iconKeyFor(item client.Item) string {
+	switch {
+	case item.OwnerID != "":
+		return "user:" + item.OwnerID + ":" + item.Icon
+	case item.Group:
+		return "group:" + item.ID + ":" + item.Icon
+	}
+	return "guild:" + item.ID + ":" + item.Icon
+}
+func (a *App) iconFor(item client.Item) *image.Gray {
+	if item.Icon == "" {
+		return nil
+	}
+	return a.picture(iconJob{key: iconKeyFor(item), item: item})
+}
+
+// headIcon is large, and the small one until it is there.
+func (a *App) headIcon(item client.Item) *image.Gray {
+	if item.Icon == "" {
+		return nil
+	}
+	if im := a.picture(iconJob{key: "large " + iconKeyFor(item), item: item, large: true}); im != nil {
+		return im
+	}
+	return a.pics.cache[iconKeyFor(item)].img
 }
 func smallImage(src *image.Gray, limit int) *image.Gray {
 	if src == nil {
@@ -129,20 +173,19 @@ func smallImage(src *image.Gray, limit int) *image.Gray {
 	xdraw.ApproxBiLinear.Scale(dst, dst.Rect, src, src.Rect, draw.Src, nil)
 	return dst
 }
-func (a *App) emojiImage(e client.Emoji) *image.Gray {
+func (a *App) emojiImage(e client.Emoji, large bool) *image.Gray {
 	if e.ID == "" || a.db.HideIcons || a.pics.visibleEmoji >= 20 {
 		return nil
 	}
 	a.pics.visibleEmoji++
-	key := "emoji:" + e.ID
-	if got, ok := a.pics.cache[key]; ok && (got.img != nil || time.Now().Before(got.retry)) {
-		return got.img
-	}
 	att := e.Attachment()
-	if att.Allowed() {
-		a.pics.wanted = append(a.pics.wanted, iconJob{key: key, media: &att})
+	if !att.Allowed() {
+		return nil
 	}
-	return nil
+	if large {
+		return a.picture(iconJob{key: "large emoji:" + e.ID, media: &att, limit: 128})
+	}
+	return a.picture(iconJob{key: "emoji:" + e.ID, media: &att, limit: 64})
 }
 func (p *paper) crop(im *image.Gray, x, y, size, r int) {
 	b := im.Bounds()

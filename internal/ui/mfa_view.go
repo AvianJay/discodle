@@ -19,6 +19,7 @@ func (a *App) authFeedback(base int) {
 		for i, line := range lines[:min(2, len(lines))] {
 			a.center(Width/2, base+i*37, size, line, black)
 		}
+		a.stopArea(margin, base-60, space, 110)
 	}
 	if a.diag != "" {
 		a.center(Width/2, base+76, 25, a.fit(a.diag, 25, space), secondary)
@@ -27,8 +28,8 @@ func (a *App) authFeedback(base int) {
 
 func (a *App) mfaView() {
 	a.icon("lock", 83, 83, 59, black)
-	a.text(146, 102, -47, "Two-factor sign-in")
-	a.tool("close", 989, 84, 45, a.cancelLogin)
+	a.text(146, 102, -47, tr("Two-factor sign-in"))
+	a.exit("close", 989, 84, 45, a.cancelLogin)
 
 	// Only show methods offered on this specific sign-in attempt. Choosing
 	// SMS must never itself send a text, and a re-tap must not erase input.
@@ -39,22 +40,22 @@ func (a *App) mfaView() {
 	}
 	var options []choice
 	for _, item := range []choice{
-		{client.TOTP, "Authenticator", a.pending.TOTP},
-		{client.Backup, "Backup code", a.pending.Backup},
-		{client.SMS, "SMS", a.pending.SMS},
+		{client.TOTP, tr("Authenticator"), a.pending.TOTP},
+		{client.Backup, tr("Backup code"), a.pending.Backup},
+		{client.SMS, tr("SMS"), a.pending.SMS},
 	} {
 		if item.offered {
 			options = append(options, item)
 		}
 	}
 	if len(options) == 0 {
-		a.center(536, 350, 34, "This sign-in needs another verification method.", secondary)
-		a.pill(252, 614, 568, 107, "Start again", true, a.restartLogin)
+		a.center(536, 350, 34, tr("This sign-in needs another verification method."), secondary)
+		a.pill(252, 614, 568, 107, tr("Start again"), true, a.restartLogin)
 		a.authFeedback(760)
 		return
 	}
 	if len(options) > 1 {
-		a.center(536, 199, 31, "Choose how to verify your identity.", secondary)
+		a.center(536, 199, 31, tr("Choose how to verify your identity."), secondary)
 		step := 948 / len(options)
 		for i, item := range options {
 			selected := item.method == a.method
@@ -69,29 +70,29 @@ func (a *App) mfaView() {
 	}
 
 	field, length := "code", 6
-	hint := "Use a fresh code from your authenticator app."
+	hint := tr("Use a fresh code from your authenticator app.")
 	waitingSMS := a.method == client.SMS && !a.smsSent
 	switch a.method {
 	case client.Backup:
 		field, length = "backup", 8
-		hint = "Enter an unused backup code without the hyphen."
+		hint = tr("Enter an unused backup code without the hyphen.")
 	case client.SMS:
-		hint = "Enter the code from Discord’s text message."
+		hint = tr("Enter the code from Discord’s text message.")
 		if waitingSMS {
-			hint = "Request a code on your registered phone."
+			hint = tr("Request a code on your registered phone.")
 		}
 	}
 	if a.diag != "" && !waitingSMS && a.notice != "" && len(a.code) == 0 {
 		// Avoid encouraging repeated attempts after a rejection or timeout.
-		hint = "Pause before retrying. Check the account."
+		hint = tr("Pause before retrying. Check the account.")
 		if a.method == client.Backup {
-			hint = "Do not use another backup code just to test."
+			hint = tr("Do not use another backup code just to test.")
 		}
 	}
 	a.center(536, 422, 32, hint, secondary)
 	if waitingSMS {
 		a.icon("chat", 536, 531, 64, secondary)
-		a.pill(265, 618, 542, 104, "Send SMS code", true, a.sendSMS)
+		a.pill(265, 618, 542, 104, tr("Send SMS code"), true, a.sendSMS)
 		a.authFeedback(770)
 		return
 	}
@@ -102,13 +103,13 @@ func (a *App) mfaView() {
 	x, w := 283, 506
 	if a.method == client.SMS {
 		x, w = 140, 500
-		a.pill(659, 618, 280, 104, "Resend", false, a.sendSMS)
+		a.pill(659, 618, 280, 104, tr("Resend"), false, a.sendSMS)
 	}
 	if len(a.code) == length && a.busy == "" {
-		a.pill(x, 618, w, 104, "Verify", true, a.signIn)
+		a.pill(x, 618, w, 104, tr("Verify"), true, a.signIn)
 	} else {
 		a.round(x, 618, w, 104, 52, mist)
-		a.center(x+w/2, 682, -32, fmt.Sprintf("Verify  ·  %d / %d", len(a.code), length), secondary)
+		a.center(x+w/2, 682, -32, fmt.Sprintf("%s  ·  %d / %d", tr("Verify"), len(a.code), length), secondary)
 	}
 	a.authFeedback(770)
 	if a.field == field {
@@ -143,37 +144,37 @@ func (a *App) maskedProgress(entered, length int, field string) {
 func (a *App) authDecision() {
 	a.icon("logo", 89, 85, 76, black)
 	a.text(150, 101, -46, "Discodle")
-	title := "Stay signed in?"
-	explanation := "Save this session and cached messages with a local passphrase. Your Discord password and verification code are never saved."
-	primary, secondaryLabel := "Save encrypted session", "This session only"
+	title := tr("Stay signed in?")
+	explanation := tr("Save this session and cached messages with a local passphrase. Your Discord password and verification code are never saved.")
+	primary, secondaryLabel := tr("Save encrypted session"), tr("This session only")
 	confirm, cancel := func() { a.remember(true) }, func() { a.remember(false) }
 	ref := a.diag
 	switch {
 	case a.screen == "challenge":
-		a.tool("close", 989, 84, 45, a.cancelLogin)
-		title = "Verification required"
-		explanation = "Complete verification in Discord, then start a new sign-in."
+		a.exit("close", 989, 84, 45, a.cancelLogin)
+		title = tr("Verification required")
+		explanation = tr("Complete verification in Discord, then start a new sign-in.")
 		if c := a.challenge; c != nil {
 			if c.Title != "" {
-				title = c.Title
+				title = tr(c.Title)
 			}
 			if c.Help != "" {
-				explanation = c.Help
+				explanation = tr(c.Help)
 			}
 			if c.Ref != "" {
 				ref = c.Ref
 			}
 		}
-		primary, secondaryLabel = "Start again", "Cancel sign-in"
+		primary, secondaryLabel = tr("Start again"), tr("Cancel sign-in")
 		confirm, cancel = a.restartLogin, a.cancelLogin
 	case a.reauth && a.verifiedID != "" && a.db.AccountID == a.verifiedID:
-		title = "Renew saved session?"
-		explanation = "You signed in to the same account. Retry saving the new session without removing your offline messages."
-		primary, secondaryLabel = "Retry save", "Keep previous copy"
+		title = tr("Renew saved session?")
+		explanation = tr("You signed in to the same account. Retry saving the new session without removing your offline messages.")
+		primary, secondaryLabel = tr("Retry save"), tr("Keep previous copy")
 	case a.reauth:
-		title = "Replace saved session?"
-		explanation = "This will erase the previous offline messages on this Kindle. Keep the previous copy to cancel this sign-in instead."
-		primary, secondaryLabel = "Replace saved session", "Keep previous copy"
+		title = tr("Replace saved session?")
+		explanation = tr("This will erase the previous offline messages on this Kindle. Keep the previous copy to cancel this sign-in instead.")
+		primary, secondaryLabel = tr("Replace saved session"), tr("Keep previous copy")
 	}
 	a.round(447, 241, 178, 178, 89, mist)
 	a.icon("lock", 536, 330, 83, black)

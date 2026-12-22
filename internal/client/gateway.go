@@ -1,10 +1,10 @@
 package client
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -43,8 +43,12 @@ func (c *Client) InteractForForm(guild, channel string, m Message, control Compo
 	if time.Now().Before(c.waitUntil) {
 		return nil, c.throttled()
 	}
+	if !c.reachable() {
+		return nil, ErrNoNetwork
+	}
+	ctx := c.jobContext()
 	dial := websocket.Dialer{HandshakeTimeout: 6 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	conn, resp, err := dial.Dial("wss://gateway.discord.gg/?v=10&encoding=json", nil)
+	conn, resp, err := dial.DialContext(ctx, "wss://gateway.discord.gg/?v=10&encoding=json", nil)
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			resp.Body.Close()
@@ -52,6 +56,8 @@ func (c *Client) InteractForForm(guild, channel string, m Message, control Compo
 		return nil, errGateway
 	}
 	defer conn.Close()
+	// Closing the socket is the only way to end a read when the user leaves.
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	conn.SetReadLimit(3 << 20)
 	deadline := time.Now().Add(7 * time.Second)
 	conn.SetReadDeadline(deadline)
@@ -75,8 +81,8 @@ func (c *Client) InteractForForm(guild, channel string, m Message, control Compo
 		return nil, errGateway
 	}
 	frame = gatewayFrame{}
-	nonce := strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := c.interact(guild, channel, m, control, values, ready.Session, nonce); err != nil {
+	nonce := Nonce()
+	if err := c.Interact(guild, channel, m, control, values, ready.Session, nonce); err != nil {
 		return nil, err
 	}
 	conn.SetReadDeadline(time.Now().Add(6 * time.Second))

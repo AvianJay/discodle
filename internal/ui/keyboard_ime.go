@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"discodle/internal/client"
 	"discodle/internal/ime"
 )
 
@@ -63,13 +64,15 @@ func (a *App) value(field string) *string {
 		return &a.draft
 	case "modal", "modalLine":
 		return &a.modalValue
+	case "argument":
+		return &a.command.text
 	}
 	return nil
 }
 
 func (k *keyState) multilingual() bool {
 	switch k.field {
-	case "filter", "draft", "modal", "modalLine":
+	case "filter", "draft", "modal", "modalLine", "argument":
 		return true
 	}
 	return false
@@ -97,6 +100,12 @@ func (a *App) key(s string) {
 	if v == nil {
 		return
 	}
+	before, phonetics := *v, a.ime.Preedit()
+	defer func() {
+		if v := a.value(a.field); v != nil && (*v != before || a.ime.Preedit() != phonetics) {
+			a.changed()
+		}
+	}()
 	switch s {
 	case "Clear":
 		if a.field == "code" || a.field == "backup" {
@@ -107,8 +116,7 @@ func (a *App) key(s string) {
 			a.invalidateCandidates()
 			return
 		}
-		_, n := utf8.DecodeLastRuneInString(*v)
-		*v = (*v)[:len(*v)-n]
+		*v = (*v)[:len(*v)-a.lastCharacter(*v)]
 		a.invalidateCandidates()
 		if a.field == "filter" {
 			a.index = 0
@@ -155,8 +163,13 @@ func (a *App) add(s string) bool {
 	limit := 256
 	switch a.field {
 	case "draft":
-		limit = 2000
-	case "modal", "modalLine":
+		// Counted as it is sent, where a mention is longer than the name.
+		if a.postLength()+len(utf16.Encode([]rune(s))) > textLimit {
+			a.notice = "Text limit reached."
+			return false
+		}
+		limit = 2 * textLimit
+	case "modal", "modalLine", "argument":
 		limit = 4000
 	case "code":
 		limit = 6
@@ -190,6 +203,19 @@ func (a *App) add(s string) bool {
 	}
 	a.resetComposition()
 	return true
+}
+
+// changed runs after a key or a candidate altered what is being typed.
+func (a *App) changed() {
+	switch a.field {
+	case "draft":
+		a.written()
+	case "argument":
+		a.pickPage, a.command.advice = 0, nil
+		if o := a.command.cmd.Options[a.command.arg]; o.Type == client.OptUser || o.Type == client.OptMention {
+			a.findPeople(a.command.text)
+		}
+	}
 }
 
 func (a *App) commitIME() bool {
@@ -287,7 +313,11 @@ func (a *App) candidateStrip() {
 			a.round(x+5, 792, w-10, 80, 25, mist)
 		}
 		a.center(x+w/2, 846, 39, word, black)
-		a.hit(x, 786, w, 96, func() { a.add(word) })
+		a.hit(x, 786, w, 96, func() {
+			if a.add(word) {
+				a.changed()
+			}
+		})
 		x += w
 	}
 }

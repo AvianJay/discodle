@@ -16,6 +16,7 @@ import (
 type liveStream interface {
 	Events() <-chan client.LiveEvent
 	Watch(string, string)
+	Search(guild, name, nonce string)
 	Close()
 }
 
@@ -23,6 +24,7 @@ type liveState struct {
 	stream                                   liveStream
 	connected, autoConnect, stopped, catchUp bool
 	watchGuild, watchRoom                    string
+	session                                  string // for the answers of apps
 	nextDial, nextPull                       time.Time
 	wake, saveDue                            <-chan time.Time
 	reason                                   string
@@ -30,44 +32,47 @@ type liveState struct {
 
 	// Keep bursts bounded, and hold at most the active room's message data.
 	// alert asks for one coalesced repaint of the banner and badges.
-	guilds, dms, refresh, alert bool
-	misses                      int
-	incoming                    []client.Message
-	bumps                       map[string]string
+	// stale: a refresh of the open page was dropped, not that anything is new.
+	guilds, dms, refresh, stale, alert bool
+	misses                             int
+	incoming                           []client.Message
+	bumps                              map[string]string
 }
 
 func (s *liveState) clearRoom() {
-	s.refresh = false
+	s.refresh, s.stale = false, false
 	s.incoming = nil
 }
 
 func (a *App) liveStatus() string {
 	switch {
+	case !a.online():
+		return tr("No Wi-Fi")
 	case a.db.NoLive:
 		if a.offline {
-			return "Offline"
+			return tr("Offline")
 		}
 		if a.db.Minutes > 0 {
-			return "Polling"
+			return tr("Polling")
 		}
-		return "Manual"
+		return tr("Manual")
 	case a.live.readPaused:
-		return "Sync needed"
+		return tr("Sync needed")
 	case a.live.connected:
-		return "Live"
+		return tr("Live")
 	case a.live.stopped && !a.offline && a.pollPeriod() > 0:
-		return "Polling · " + a.pollPeriod().String()
+		return tr("Polling") + " · " + lasting(a.pollPeriod())
 	case a.live.stopped:
-		return "Live unavailable"
+		return tr("Live unavailable")
 	case a.live.stream != nil || a.live.autoConnect:
 		if a.live.catchUp {
-			return "Reconnecting"
+			return tr("Reconnecting")
 		}
-		return "Connecting"
+		return tr("Connecting")
 	case a.offline:
-		return "Offline"
+		return tr("Offline")
 	default:
-		return "Connecting"
+		return tr("Connecting")
 	}
 }
 
@@ -116,7 +121,7 @@ func (a *App) pauseLive() {
 		s.stream.Close()
 		s.catchUp = true
 	}
-	s.stream, s.connected = nil, false
+	s.stream, s.connected, s.session = nil, false, ""
 	s.watchGuild, s.watchRoom = "", ""
 	s.wake, s.bumps, s.alert = nil, nil, false
 	s.clearRoom()
@@ -141,7 +146,8 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		}
 		// Don't open a socket on a login, verification, or storage screen.
 		switch a.screen {
-		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify":
+		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify",
+			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps":
 		default:
 			return nil
 		}
@@ -187,7 +193,7 @@ func (a *App) catchUpLive() {
 // the offline copy when the user is typing, searching or away from the top.
 func (a *App) fallbackRead() bool {
 	s := &a.live
-	if !s.autoConnect || !a.offline || a.busy != "" || a.hidden || a.reauth || a.db.NoLive {
+	if !s.autoConnect || !a.offline || a.busy != "" || a.held != nil || a.hidden || a.reauth || a.db.NoLive || !a.online() {
 		return false
 	}
 	switch {
@@ -246,11 +252,11 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		} else if a.screen == "messages" {
 			s.refresh = true
 		}
-		s.connected, s.catchUp, a.offline = true, false, false
+		s.connected, s.catchUp, s.session, a.offline = true, false, e.Session, false
 		s.autoConnect = false
 		return true
 	case "DISCONNECTED":
-		s.connected, s.catchUp = false, true
+		s.connected, s.catchUp, s.session = false, true, ""
 		s.reason = e.Reason
 		a.fallbackRead()
 		return true
@@ -276,9 +282,24 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		if e.Kind == "CHANNEL_DELETE" && e.ChannelID == a.room.ID {
 			s.refresh = true
 		}
+	case "TYPING_START":
+		return a.sawTyping(e)
+	case "MEMBERS":
+		return a.foundPeople(e)
+	case "SUGGESTIONS", "INTERACTION_SUCCESS", "INTERACTION_FAILURE", "INTERACTION_MODAL_CREATE":
+		return a.answered(e)
 	default:
 		if e.ChannelID == "" || !strings.HasPrefix(e.Kind, "MESSAGE_") {
 			return false
+		}
+		if m := e.NewMessage; m != nil && isPrivate(*m) {
+			if e.ChannelID == a.room.ID && a.receive(*m) {
+				s.alert = s.alert || a.latest()
+			}
+			return false
+		}
+		if e.Kind == "MESSAGE_CREATE" && e.NewMessage != nil && e.ChannelID == a.room.ID {
+			a.stoppedTyping(e.NewMessage.Author.ID)
 		}
 		if a.noteAlert(e) {
 			s.alert = true
@@ -365,7 +386,7 @@ func (a *App) listAtTop(key string) bool {
 
 func (a *App) livePullNeeded() bool {
 	s := &a.live
-	return s.refresh && a.latest() || s.guilds && a.listAtTop("guilds") || s.dms && a.listAtTop("dm")
+	return (s.refresh || s.stale) && a.latest() || s.guilds && a.listAtTop("guilds") || s.dms && a.listAtTop("dm")
 }
 
 // A single one-shot timer caps E-Ink redraw frequency even when dispatches
@@ -456,6 +477,9 @@ func (a *App) FlushLive() bool {
 	}
 	if a.livePullNeeded() && !time.Now().Before(s.nextPull) {
 		s.nextPull = time.Now().Add(3 * time.Second)
+		if !a.online() {
+			return repaint // The socket has not noticed yet. Stay quiet.
+		}
 		switch {
 		case a.latest():
 			a.load(false, true)

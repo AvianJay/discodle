@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"strings"
 
@@ -47,21 +46,65 @@ func (a *App) Render() *image.Gray {
 		a.remove()
 	case "actions", "poll", "modal", "modalEdit", "link":
 		a.actions()
+	case "post":
+		a.optionsView()
+	case "deletePost":
+		a.deleteView()
+	case "profile":
+		a.profileView()
+	case "info":
+		a.infoView()
+	case "pins":
+		a.pinsView()
+	case "command":
+		a.commandView()
+	case "argument":
+		a.argumentView()
+	case "choice":
+		a.choiceView()
+	case "apps":
+		a.appsView()
+	case "chat":
+		a.chatSettings()
+	case "place":
+		a.placeSettings()
+	case "zones":
+		a.zonesView()
 	}
 	a.drawBanner()
 	a.drawToast()
 	a.fetchIcons()
+	a.fetchRoles()
 	return a.Gray
 }
+
+// feedback is the status line: what is going on, or the last outcome. While
+// something can be stopped it says how, and stopArea makes that line a button.
 func (a *App) feedback() string {
-	if a.busy != "" && a.busy != "auto" {
-		return a.busy
+	switch {
+	case a.held != nil:
+		return tr("Waiting for Wi-Fi…") + "   ·   " + tr("Cancel")
+	case a.busy != "" && a.busy != "auto":
+		if a.task != nil && a.task.kind == writes {
+			return tr(a.busy) + "   ·   " + tr("Stop waiting")
+		}
+		if a.cancellable() {
+			return tr(a.busy) + "   ·   " + tr("Cancel")
+		}
+		return tr(a.busy)
 	}
-	return a.notice
+	return tr(a.notice)
+}
+func (a *App) stopArea(x, y, w, h int) {
+	if a.cancellable() {
+		a.hit(x, y, w, h, a.stopWaiting)
+		a.flag(leaves)
+	}
 }
 func (a *App) noticeAt(cx, base, width int) {
 	if msg := a.feedback(); msg != "" {
 		a.center(cx, base, 30, a.fit(msg, 30, width), secondary)
+		a.stopArea(cx-width/2, base-60, width, 100)
 	}
 }
 func (a *App) options() { a.searching = false; a.returnTo = a.screen; a.move("settings") }
@@ -74,25 +117,33 @@ func (a *App) serverList() {
 }
 func (a *App) backToRooms() { a.move("channels") }
 func (a *App) chatHeader(back func()) {
-	a.tool("back", 62, 73, 56, back)
+	a.exit("back", 62, 73, 56, back)
 	if a.server.ID == "dm" {
 		a.tile(a.room, 127, 34, 76, true)
 	} else {
 		a.icon("hash", 163, 72, 57, secondary)
 	}
-	a.text(226, 70, -41, a.fit(a.room.Name, -41, 590))
+	open := a.screen == "messages"
+	width := 590
+	if open {
+		width = 556 // The arrow after the name says that it leads somewhere.
+	}
+	name := a.fit(a.room.Name, -41, width)
+	a.text(226, 70, -41, name)
 	sub := a.server.Name
 	if a.server.ID == "dm" {
-		sub = "Direct message"
+		sub = tr("Direct message")
 		if a.room.Group {
-			sub = "Group message"
+			sub = tr("Group message")
 		}
 	}
 	if a.offline {
-		sub += "  ·  Offline"
+		sub += "  ·  " + tr("Offline")
 	}
 	a.label(227, 111, 27, a.fit(sub, 27, 602), secondary)
-	if a.screen == "messages" {
+	if open {
+		a.icon("forward", 226+a.width(name, -41)+25, 57, 30, secondary)
+		a.hit(118, 14, 720, 124, a.openInfo)
 		a.tool("sync", 895, 73, 45, func() { a.live.stopped = false; a.load(false, false) })
 		a.tool("settings", 1005, 73, 48, a.options)
 		// Waiting elsewhere. The lists behind the arrow say where.
@@ -103,17 +154,20 @@ func (a *App) chatHeader(back func()) {
 	a.fill(0, 145, Width, 2, light)
 }
 func (a *App) top(title, action string, back, run func()) {
-	a.tool("back", 64, 75, 56, back)
+	a.exit("back", 64, 75, 56, back)
 	a.text(141, 93, -46, a.fit(title, -46, 770))
 	if run != nil {
 		a.tool(action, 1002, 75, 46, run)
+		if action == "power" {
+			a.flag(quits)
+		}
 	}
 	a.fill(0, 145, Width, 2, light)
 }
 func (a *App) pager(x, w, cy int, vertical bool, center string, prev, next func()) {
-	left, right, first, last := "back", "forward", "Prev", "Next"
+	left, right, first, last := "back", "forward", tr("Prev"), tr("Next")
 	if vertical {
-		left, right, first, last = "up", "down", "Older", "Newer"
+		left, right, first, last = "up", "down", tr("Older"), tr("Newer")
 	}
 	for i, run := range []func(){prev, next} {
 		label, ico, xx := first, left, x
@@ -135,6 +189,7 @@ func (a *App) pager(x, w, cy int, vertical bool, center string, prev, next func(
 	}
 	if info := a.feedback(); info != "" {
 		center = info
+		a.stopArea(x+186, cy-50, w-372, 100)
 	}
 	a.center(x+w/2, cy+10, 28, a.fit(center, 28, w-372), secondary)
 }
@@ -143,10 +198,10 @@ func (a *App) settingRow(y int, name, caption, symbol string, run func()) {
 	a.text(136, y+47, -34, name)
 	a.label(136, y+96, 29, a.fit(caption, 29, 790), secondary)
 	a.icon("forward", 990, y+60, 40, secondary)
-	a.hit(32, y-6, 1008, 120, run)
+	a.hit(32, y-3, 1008, 114, run)
 }
 func (a *App) remove() {
-	a.top("Remove session", "", func() {
+	a.top(tr("Remove session"), "", func() {
 		if a.returnTo == "unlock" {
 			a.move("unlock")
 		} else {
@@ -154,14 +209,12 @@ func (a *App) remove() {
 		}
 	}, nil)
 	a.icon("lock", 536, 382, 112, black)
-	a.center(536, 569, -52, "Remove this session?", black)
-	for i, s := range []string{"This deletes saved messages, screenshots and your", "session from this Kindle. Removing only the local", "copy does not sign you out on Discord."} {
-		a.center(536, 670+61*i, 36, s, secondary)
-	}
+	a.center(536, 569, -52, tr("Remove this session?"), black)
+	a.paragraph(536, 670, 36, 61, 880, tr("This deletes saved messages, screenshots and your session from this Kindle. Removing only the local copy does not sign you out on Discord."), secondary)
 	if a.db.Session != "" {
-		a.pill(213, 948, 646, 102, "Sign out and erase", true, a.logout)
+		a.pill(213, 948, 646, 102, tr("Sign out and erase"), true, a.logout)
 	}
-	a.pill(213, 1088, 646, 102, "Erase local copy only", false, a.forget)
+	a.pill(213, 1088, 646, 102, tr("Erase local copy only"), false, a.forget)
 	a.noticeAt(536, 1298, space)
 }
 
@@ -228,15 +281,16 @@ func (a *App) directory() {
 	list := a.db.Rooms[a.server.ID]
 	title := a.server.Name
 	sync := a.channels
-	placeholder := "Find a channel"
+	placeholder := tr("Find a channel")
 	if guilds {
-		title = "Servers"
+		title = tr("Servers")
 		list = displayOrder(a.db.Servers, a.db.AlphaGuilds)
 		sync = a.servers
-		placeholder = "Find a server"
+		placeholder = tr("Find a server")
 	} else if dm {
+		title = tr("Direct messages")
 		list = a.inboxOrder(list)
-		placeholder = "Find a conversation"
+		placeholder = tr("Find a conversation")
 	}
 	a.rail()
 	if guilds {
@@ -253,7 +307,7 @@ func (a *App) directory() {
 	}
 	a.tool("sync", 887, 81, 44, func() { a.live.stopped = false; sync() })
 	if guilds {
-		a.tool("power", 1006, 81, 44, a.leave)
+		a.exit("power", 1006, 81, 44, a.leave)
 	} else {
 		a.tool("grid", 1006, 81, 43, a.serverList)
 	}
@@ -306,7 +360,7 @@ func (a *App) directory() {
 	}
 	if guilds && a.filter == "" && !a.searching {
 		a.icon("chat", 229, 350, 52, black)
-		a.text(304, 365, -37, dmHome.Name)
+		a.text(304, 365, -37, tr("Direct messages"))
 		a.icon("forward", 989, 350, 43, secondary)
 		a.hit(x, 279, w, 125, func() { a.openServer(dmHome) })
 		a.fill(x, 424, w, 2, light)
@@ -409,7 +463,7 @@ func (a *App) directory() {
 			if unread != nil {
 				baseline, nameWidth = cy-8, 530
 				a.label(290, cy+39, -29, a.fit(a.alertText(*unread, a.db.HidePreviews), -29, 716), black)
-				a.label(933, cy-9, 25, unread.posted.Local().Format("15:04"), secondary)
+				a.label(933, cy-9, 25, clock(unread.posted), secondary)
 				a.badge(220+d/2-6, cy-d/2+8, unread.count)
 			} else if dm && !a.db.HidePreviews {
 				if h := a.db.Books[row.ID]; h != nil && len(h.Messages) > 0 {
@@ -417,10 +471,10 @@ func (a *App) directory() {
 					baseline = cy - 8
 					nameWidth = 530
 					if !a.offline && newerID(row.LastMessageID, m.ID) {
-						a.label(290, cy+39, 29, "New activity", secondary)
+						a.label(290, cy+39, 29, tr("New activity"), secondary)
 					} else {
 						a.label(290, cy+39, 29, a.fit(messageText(m), 29, 716), secondary)
-						a.label(933, cy-9, 25, m.Timestamp.Local().Format("15:04"), secondary)
+						a.label(933, cy-9, 25, clock(m.Timestamp), secondary)
 					}
 				}
 			}
@@ -434,16 +488,16 @@ func (a *App) directory() {
 			if unread := a.alertFor(row.ID); unread != nil {
 				a.badge(962, cy, unread.count)
 			} else if h := a.db.Books[row.ID]; h != nil && !h.Updated.IsZero() {
-				a.label(926, cy+10, 26, h.Updated.Local().Format("15:04"), secondary)
+				a.label(926, cy+10, 26, clock(h.Updated), secondary)
 			}
 		}
 		a.hit(x-10, y, w+20, height, func() { a.choose(row) })
 		y += height
 	}
 	if len(list) == 0 && a.feedback() == "" {
-		msg := "No matches"
+		msg := tr("No matches")
 		if a.filter == "" {
-			msg = "Nothing here yet. Tap sync."
+			msg = tr("Nothing here yet. Tap sync.")
 		}
 		a.center(604, top+139, 33, msg, secondary)
 	}
@@ -459,11 +513,11 @@ func (a *App) directory() {
 		next = func() { a.index++; a.move(a.screen) }
 	}
 	a.fill(x, 1312, w, 2, light)
-	info := fmt.Sprintf("%d / %d", a.index+1, len(starts)-1)
+	info := fmtPages(a.index, len(starts)-1)
 	if a.db.Session != "" {
 		info = a.liveStatus() + "   ·   " + info
 	} else if a.offline {
-		info = "Offline   ·   " + info
+		info = tr("Offline") + "   ·   " + info
 	}
 	if a.feedback() != "" {
 		a.noticeAt(606, 1390, w)
