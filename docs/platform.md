@@ -134,8 +134,9 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    Try a channel where you may not attach files. Delete one picture, then all
    from **Settings → Screenshots**, and look at the folder over USB. Exit and
    confirm Home still responds. As of 0.3.9 the gesture on a chat, choosing,
-   previewing, deleting all and exit passed by hand on a PW4 in a test build.
-   The list, the keyboard, the real folder and a real channel were not tried.
+   previewing, deleting all and exit passed by hand on a PW4 in a test build,
+   and a user confirmed screenshots and sending with the installed release.
+   The list, the keyboard and a channel without permission were not tried.
 9. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.
