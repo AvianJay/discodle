@@ -71,8 +71,10 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
 - The Kindle's [Awesome window manager](https://kindlemodding.org/kindle-dev/awesome-window-manager/)
   uses a structured title. `L:A` and `N:application` identify an app,
   `PC:N` requests no persistent bars, and `ID` must not contain underscores.
-  No direct access to `/dev/input` or an exclusive input grab is needed when
-  the firmware delivers ordinary X pointer events.
+  Taps need no direct access to `/dev/input` and no exclusive input grab when
+  the firmware delivers ordinary X pointer events. X reports a single
+  pointer, so the two-finger [screenshot gesture](architecture.md#screenshots-and-pictures-039)
+  also reads the panel's event device, without a grab.
 - Discodle is deliberately not in the [application manager](https://kindlemodding.org/kindle-apps-and-services/com.lab126.appmgrd.html)'s
   registry. The manager can start a stock application, but cannot pause or
   lower Discodle for it, and the Library launcher is unloaded as soon as one
@@ -123,8 +125,17 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    12-second expiry, **×**, the counts and the bell's list, and look for
    ghosting where the banner was. Mute that DM on another device and confirm
    silence. Have the second account mention you in a server of more than 25
-   members that you have not opened in this session. None of this has been
-   done on hardware or with a real account as of 0.3.8.
-8. Test upgrade and uninstall with synthetic data. Confirm no orphaned
+   members that you have not opened in this session. As of 0.3.9 only the
+   banner and the tap that opens it were seen on a PW4, with a made-up
+   message. Nothing has been done with a real account.
+8. Swipe down twice with two fingers on a chat, a list and with the keyboard
+   open. Type quickly with two thumbs and look for lost letters. Send one
+   picture to a channel of your own, then check it in an official client.
+   Try a channel where you may not attach files. Delete one picture, then all
+   from **Settings → Screenshots**, and look at the folder over USB. Exit and
+   confirm Home still responds. As of 0.3.9 the gesture on a chat, choosing,
+   previewing, deleting all and exit passed by hand on a PW4 in a test build.
+   The list, the keyboard, the real folder and a real channel were not tried.
+9. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.

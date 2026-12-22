@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"image"
+	"path/filepath"
 	"reflect"
 	"time"
 	"unicode/utf8"
@@ -125,6 +126,7 @@ type App struct {
 	db                                 library
 	live                               liveState
 	alerts                             alertState
+	shots                              shotState
 	api                                *client.Client
 	vault                              *vault.Vault
 	path                               string
@@ -158,6 +160,9 @@ type App struct {
 	// OpenLink shows an http(s) address in the device browser and returns
 	// once it is in front. Nil where there is none; the button is not drawn.
 	OpenLink func(string) error
+	// Gesture is true when the touch panel can be read for the screenshot
+	// gesture. It only changes what Settings and the picker say.
+	Gesture bool
 }
 
 func New(assetDir, path string) (*App, error) {
@@ -167,6 +172,7 @@ func New(assetDir, path string) (*App, error) {
 	}
 	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
 	a.startLive = func(c *client.Client) liveStream { return c.StartLive() }
+	a.shots = shotState{dir: filepath.Join(filepath.Dir(path), "screenshots"), stale: true}
 	if err := a.initKeyboard(assetDir); err != nil {
 		return nil, err
 	}
@@ -226,6 +232,7 @@ func (a *App) move(screen string) {
 	if screen == "messages" {
 		a.clearAlert(a.room.ID) // On screen now; local only, nothing is acknowledged.
 	}
+	a.shots.confirm, a.shots.stale = false, true
 	a.edit("")
 	a.turns++
 	if a.turns >= 8 {
@@ -336,6 +343,10 @@ func (a *App) forget() {
 		a.notice = "Could not remove local file."
 		return
 	}
+	// Screenshots are pictures of the same messages. They go with the copy,
+	// but one that cannot be deleted must not keep the session in memory.
+	left := clearShots(a.shots.dir) != nil
+	a.shots.erased++
 	a.api.Close()
 	a.resetViews()
 	a.api = a.newClient("")
@@ -344,11 +355,15 @@ func (a *App) forget() {
 	a.db = empty()
 	a.vault = nil
 	a.move("login")
+	if left {
+		a.notice = "Some screenshots could not be deleted."
+	}
 	a.full = true
 }
 func (a *App) resetViews() {
 	a.resetLive()
 	a.alerts = alertState{}
+	a.shots = shotState{dir: a.shots.dir, stale: true, saving: a.shots.saving, erased: a.shots.erased}
 	a.pics.cancel()
 	a.pics = identityStore{}
 	a.filter = ""

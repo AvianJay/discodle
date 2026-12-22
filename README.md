@@ -1,8 +1,8 @@
-# Discodle 0.3.8 · Paperwhite 4
+# Discodle 0.3.9 · Paperwhite 4
 
 Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. They ran against synthetic Gateway frames only: no Kindle and no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button. A person checked the gesture, the preview and deleting on the same PW4 with a test build that never contacted Discord; no picture has been sent to a real channel yet. Battery use and physical panel refresh remain unmeasured.
 
 ## Install
 
@@ -67,11 +67,18 @@ Use the terminal if scriptlets or `sha256sum` are unavailable. The search bar ma
 - **繁體中文**: tap **注音** for the Taiwanese Daqian layout. Type `ㄋㄧˇㄏㄠˇ` and choose **你好**. Use the arrows to change candidate pages. Space confirms the highlighted phrase while composing. A 141,559-phrase offline dictionary also suggests continuations. See [keyboard and prediction](docs/ime.md).
 - Tap an embed, forwarded post, system event or app card to read its paginated details. Polls use real answer IDs. Select answers, then **Submit vote**. A button or string select opens a confirmation sheet. Enable **Listen for a form** before sending if the app returns a text modal. Unsupported controls stay inactive. See [renderer and interactions](docs/renderer.md).
 - Tap a link or a link button to read its full address first. **Open in Kindle browser** then hands it to the stock browser. Tap **×** there to return to the same page. Nothing is requested from the linked site before that tap, and the browser gets no Discord session from Discodle. Live updates pause while the browser is in front. The button needs the Chromium browser of firmware 5.16.4 or later and is not drawn without it. See [browser hand-off](docs/architecture.md#kindle-browser-hand-off-037).
-- Tap a supported image, thumbnail, gallery item or sticker to fetch a static preview. Media is limited to 3 MiB, 3 megapixels and 4096 px per side. The reader reduces it to at most 840 px and 16 gray levels. Images are not saved to disk. Refresh expired links with **Sync**.
+- Tap a supported image, thumbnail, gallery item or sticker to fetch a static preview. Media is limited to 3 MiB, 3 megapixels and 4096 px per side. The reader reduces it to at most 840 px and 16 gray levels. Previews are not saved to disk. Refresh expired links with **Sync**.
+
+## Screenshots and pictures
+
+- **Swipe down twice with two fingers** to save the page as a PNG in `/mnt/us/discodle/screenshots`. Start anywhere, move both fingers about 2 cm or more, and begin the second swipe within a second and a half. A line at the top confirms it for three seconds. Sign-in and passphrase screens are never saved. The PW4 panel reports two fingers at most, so a three-finger swipe works the same way.
+- Tap the **picture button** beside the **Message** field to choose one, newest first. The next page shows it large. Only **Send to …** on that page posts it, without text, to the conversation named on the button. The trash icon there deletes just that picture. If sending is uncertain, check the chat before you retry.
+- PNG files copied into the folder over USB appear as well, up to 4 MiB, 3 megapixels and 4096 px per side.
+- **These pictures are not encrypted.** Anyone holding the Kindle or its USB cable can open them, including what other people wrote. **Settings → Screenshots** shows how many there are and deletes them all after a second tap. Signing out or erasing the local copy deletes them too; replacing the saved session with another account does not. The folder holds at most 300.
 
 ## Offline reading and power
 
-Storage is opt-in at sign-in or under **Settings → Save offline**. Choose a separate strong local passphrase of at least 10 characters. The encrypted file `/mnt/us/discodle/reading.v1` holds the session credential, account ID, names, cached messages, attachment metadata and preferences, **not** the Discord password, verification codes or passphrase. There is no passphrase recovery. This release retains the 0.1 vault format.
+Storage is opt-in at sign-in or under **Settings → Save offline**. Choose a separate strong local passphrase of at least 10 characters. The encrypted file `/mnt/us/discodle/reading.v1` holds the session credential, account ID, names, cached messages, attachment metadata and preferences, **not** the Discord password, verification codes or passphrase. [Screenshots](#screenshots-and-pictures) are separate and not encrypted. There is no passphrase recovery. This release retains the 0.1 vault format.
 
 An expired session prompts for sign-in without deleting the encrypted copy. Verified same-account renewal retains messages. A different or unidentified account requires confirmation before replacing the old copy. On older vaults tap **Sync** from the server list while the old session is valid to associate it with your account.
 
@@ -81,7 +88,7 @@ The foreground socket and heartbeats use more power than manual reading. Hiding 
 
 Visible server and profile pictures load anonymously from Discord's CDN as small grayscale images. **Settings → Profile pictures** disables these downloads. The in-memory artwork cache disappears on exit. Missing images use locally illustrated avatars or server initials.
 
-The **power icon** closes the process, not the server session. Exit rather than suspend to lock the vault. **Settings → Sign out** offers Discord logout plus erasure, or local erasure only. A locked vault can also be removed on the unlock screen. Sign out before uninstalling with `/var/local/kmc/bin/kpm uninstall discodle`. Uninstall deliberately leaves any remaining vault in place across upgrades.
+The **power icon** closes the process, not the server session. Exit rather than suspend to lock the vault. **Settings → Sign out** offers Discord logout plus erasure, or local erasure only. A locked vault can also be removed on the unlock screen. Sign out before uninstalling with `/var/local/kmc/bin/kpm uninstall discodle`. Uninstall deliberately leaves any remaining vault and screenshots in place across upgrades.
 
 ## Discord limitations and account risk
 
@@ -91,7 +98,7 @@ Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-s
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, upload or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, uploads other than PNG pictures, or official unread-state sync. Markdown is a subset. Font coverage, bidirectional layout, complex scripts and multi-codepoint emoji are incomplete.
 
 ## Build
 

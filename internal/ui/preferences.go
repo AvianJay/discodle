@@ -17,7 +17,7 @@ func (a *App) settingSwitch(y int, name, caption, symbol string, on bool, toggle
 	if on {
 		a.icon("check", x+25, y+58, 33, black)
 	}
-	a.hit(32, y-14, 1008, 141, toggle)
+	a.hit(32, y-6, 1008, 120, toggle)
 }
 
 func (a *App) settingsFooter() {
@@ -34,8 +34,8 @@ func (a *App) settingsFooter() {
 
 func (a *App) settings() {
 	a.top("Settings", "power", func() { a.move(a.returnTo) }, a.leave)
-	a.label(margin, 207, -27, "MESSAGING", secondary)
-	a.settingRow(240, "Connection & updates", a.liveStatus(), "bolt", func() { a.move("connection") })
+	a.label(margin, 201, -27, "MESSAGING", secondary)
+	a.settingRow(228, "Connection & updates", a.liveStatus(), "bolt", func() { a.move("connection") })
 	servers, dms := "Discord order", "Recent DMs"
 	if a.db.AlphaGuilds {
 		servers = "Servers A–Z"
@@ -43,18 +43,18 @@ func (a *App) settings() {
 	if a.db.AlphaDMs {
 		dms = "DMs A–Z"
 	}
-	a.settingRow(382, "Servers & DMs", servers+"  ·  "+dms, "server", func() { a.move("lists") })
-	a.settingRow(524, "Notifications", a.alertSummary(), "bell", func() { a.openNotify("settings") })
-	a.fill(margin, 667, space, 2, light)
-	a.label(margin, 722, -27, "ON THIS KINDLE", secondary)
-	a.settingSwitch(754, "Profile pictures", "Download visible avatars and server icons.", "image", !a.db.HideIcons, func() {
+	a.settingRow(352, "Servers & DMs", servers+"  ·  "+dms, "server", func() { a.move("lists") })
+	a.settingRow(476, "Notifications", a.alertSummary(), "bell", func() { a.openNotify("settings") })
+	a.fill(margin, 603, space, 2, light)
+	a.label(margin, 651, -27, "ON THIS KINDLE", secondary)
+	a.settingSwitch(676, "Profile pictures", "Download visible avatars and server icons.", "image", !a.db.HideIcons, func() {
 		a.db.HideIcons = !a.db.HideIcons
 		a.save()
 	})
 	if a.vault == nil {
-		a.settingRow(896, "Save offline", "Encrypt this session and its messages.", "lock", func() { a.move("save") })
+		a.settingRow(800, "Save offline", "Encrypt this session and its messages.", "lock", func() { a.move("save") })
 	} else {
-		a.settingRow(896, "Clear cached messages", "Keep the encrypted session on this device.", "trash", func() {
+		a.settingRow(800, "Clear cached messages", "Keep the encrypted session on this device.", "trash", func() {
 			a.db.Books = map[string]*history{}
 			a.db.Recent = nil
 			a.archive, a.cursors = nil, nil
@@ -66,8 +66,9 @@ func (a *App) settings() {
 			a.save()
 		})
 	}
-	a.settingRow(1038, "Refresh display", "Clear lingering marks with a full refresh.", "sync", func() { a.full = true })
-	a.settingRow(1180, "Sign out", "Manage this session and local data.", "power", func() { a.move("remove") })
+	a.shotsRow(924)
+	a.settingRow(1048, "Refresh display", "Clear lingering marks with a full refresh.", "sync", func() { a.full = true })
+	a.settingRow(1172, "Sign out", "Manage this session and local data.", "power", func() { a.move("remove") })
 	a.settingsFooter()
 }
 

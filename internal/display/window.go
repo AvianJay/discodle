@@ -37,9 +37,20 @@ type Window struct {
 	hidden    atomic.Bool
 	invalid   atomic.Bool
 	canvas    canvas
+	// Where the emulated pointer went down. Only the event goroutine uses it.
+	pressed        bool
+	pressX, pressY int
+	ignore         func() bool
 }
 
-func Open() (*Window, error) {
+// A finger that travels further than this between press and release was a
+// swipe, not a tap: 5 mm on a 300 ppi panel. Without it the first finger of
+// the screenshot gesture would activate whatever it lifted over.
+const tapSlop = 60
+
+// Open maps a full-screen window. ignore, if not nil, is asked at the moment
+// of each release, from the event goroutine, whether that touch was no tap.
+func Open(ignore func() bool) (*Window, error) {
 	display := os.Getenv("DISPLAY")
 	if display == "" {
 		display = ":0"
@@ -48,7 +59,7 @@ func Open() (*Window, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Window{conn: conn, events: make(chan Event, 16), stop: make(chan struct{})}
+	w := &Window{conn: conn, events: make(chan Event, 16), stop: make(chan struct{}), ignore: ignore}
 	if err := w.setup(); err != nil {
 		conn.Close()
 		return nil, err
@@ -161,11 +172,25 @@ func (w *Window) translate(raw xgb.Event) Event {
 			len(e.Data.Data32) > 0 && x.Atom(e.Data.Data32[0]) == w.deleteWin {
 			return Event{Kind: "close"}
 		}
+	case x.ButtonPressEvent:
+		if e.Detail == x.ButtonIndex1 {
+			w.pressed, w.pressX, w.pressY = true, int(e.EventX), int(e.EventY)
+		}
 	case x.ButtonReleaseEvent:
 		// Kindle X emulates the primary pointer. Don't trigger twice on
 		// down/up, or activate a target if the release landed off-screen.
 		px, py := int(e.EventX), int(e.EventY)
-		if !w.hidden.Load() && e.Detail == x.ButtonIndex1 && px >= 0 && py >= 0 &&
+		if e.Detail != x.ButtonIndex1 {
+			break
+		}
+		// A release whose press went elsewhere still counts, as before.
+		dx, dy := px-w.pressX, py-w.pressY
+		moved := w.pressed && dx*dx+dy*dy > tapSlop*tapSlop
+		w.pressed = false
+		if moved || w.ignore != nil && w.ignore() {
+			break
+		}
+		if !w.hidden.Load() && px >= 0 && py >= 0 &&
 			px < w.canvas.width && py < w.canvas.height {
 			return Event{Kind: "tap", X: px, Y: py}
 		}

@@ -38,7 +38,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	w, err := display.Open()
+	// Read-only, never grabbed. Nil where the panel cannot be read.
+	touch := kindle.OpenTouch()
+	defer touch.Close()
+	a.Gesture = touch != nil
+	w, err := display.Open(touch.Paired)
 	if err != nil {
 		return err
 	}
@@ -88,6 +92,14 @@ func run() error {
 			paint = false
 		case <-a.BannerDue():
 			paint = a.ExpireBanner()
+		case <-a.ToastDue():
+			paint = a.ExpireToast()
+		case <-touch.Swipes():
+			// The panel reports touches meant for whatever is in front.
+			if hidden {
+				continue
+			}
+			paint = a.Screenshot()
 		case <-alarm:
 			alarm = nil
 			period = 0

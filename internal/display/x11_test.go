@@ -16,7 +16,7 @@ func TestLiveX11(t *testing.T) {
 	if os.Getenv("DISCODLE_X11_TEST") != "1" {
 		t.Skip("set DISCODLE_X11_TEST=1 on a disposable X display")
 	}
-	w, err := Open()
+	w, err := Open(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

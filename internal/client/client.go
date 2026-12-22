@@ -24,7 +24,7 @@ import (
 
 const api = "https://discord.com/api/v10"
 const Batch = 20
-const Version = "0.3.8"
+const Version = "0.3.9"
 const userAgent = "Discodle/" + Version + " (Kindle; unofficial personal client)"
 
 // Report this app's own Gateway identity throughout the anonymous sign-in
@@ -69,13 +69,8 @@ func (c *Client) Close() { c.CancelLogin(); c.http.CloseIdleConnections(); c.tok
 // Never forward server, transport or parsing errors verbatim: those can contain
 // credentials, server content, or signed attachment URLs.
 func (c *Client) request(method, path string, body, result any, auth bool) error {
-	if time.Now().Before(c.waitUntil) {
-		return c.throttled()
-	}
-	if until := c.authCooldown[path]; time.Now().Before(until) {
-		return rateError(until)
-	}
 	var data []byte
+	kind := ""
 	if body != nil {
 		var err error
 		data, err = json.Marshal(body)
@@ -83,12 +78,28 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 			return ErrInvalid
 		}
 		defer clear(data)
+		kind = "application/json"
+	}
+	return c.exchange(method, path, kind, data, result, auth, 0)
+}
+
+// exchange sends one prepared body. Only an upload passes its own, longer
+// limit; every other call keeps the client's 15 seconds.
+func (c *Client) exchange(method, path, kind string, data []byte, result any, auth bool, patience time.Duration) error {
+	if time.Now().Before(c.waitUntil) {
+		return c.throttled()
+	}
+	if until := c.authCooldown[path]; time.Now().Before(until) {
+		return rateError(until)
 	}
 	req, err := http.NewRequest(method, api+path, bytes.NewReader(data))
 	if err != nil {
 		return ErrInvalid
 	}
 	transport := c.http
+	if patience > 0 {
+		transport = &http.Client{Timeout: patience, Transport: c.http.Transport, CheckRedirect: c.http.CheckRedirect}
+	}
 	if auth {
 		session := c.token
 		if c.login != nil && path == "/users/@me" && method == "GET" {
@@ -107,8 +118,8 @@ func (c *Client) request(method, path string, body, result any, auth bool) error
 			req.Header.Set("X-Fingerprint", c.login.fingerprint)
 		}
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
 	}
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := transport.Do(req)

@@ -138,4 +138,30 @@ func TestEvents(t *testing.T) {
 		Data: x.ClientMessageDataUnionData32New([]uint32{3, 0, 0, 0, 0})}, "close")
 	check(x.DestroyNotifyEvent{}, "close")
 	check(nil, "close")
+	// A swipe is not a tap where the finger lifts. The second swipe of the
+	// screenshot gesture must not inherit the first one's press either.
+	w = Window{id: 1, canvas: canvas{width: 1072, height: 1448}}
+	for _, tc := range []struct {
+		x0, y0, x1, y1 int16
+		want           string
+	}{
+		{300, 600, 300, 600, "tap"},
+		{300, 600, 330, 640, "tap"},
+		{300, 600, 292, 1204, ""},
+		{300, 600, 361, 600, ""},
+		{500, 500, 500, 500, "tap"},
+	} {
+		check(x.ButtonPressEvent{Detail: 1, EventX: tc.x0, EventY: tc.y0}, "")
+		check(x.ButtonReleaseEvent{Detail: 1, EventX: tc.x1, EventY: tc.y1}, tc.want)
+	}
+	check(x.ButtonPressEvent{Detail: 3, EventX: 900, EventY: 900}, "")
+	check(x.ButtonReleaseEvent{Detail: 1, EventX: 20, EventY: 20}, "tap")
+	// Two fingers that only brush the panel look like a tap to X.
+	two := true
+	w.ignore = func() bool { return two }
+	check(x.ButtonPressEvent{Detail: 1, EventX: 335, EventY: 500}, "")
+	check(x.ButtonReleaseEvent{Detail: 1, EventX: 335, EventY: 500}, "")
+	two = false
+	check(x.ButtonPressEvent{Detail: 1, EventX: 74, EventY: 81}, "")
+	check(x.ButtonReleaseEvent{Detail: 1, EventX: 74, EventY: 81}, "tap")
 }

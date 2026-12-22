@@ -52,7 +52,7 @@ func (a *App) reading(channel string) bool {
 		return false
 	}
 	switch a.screen {
-	case "messages", "compose", "detail", "photo", "actions", "poll", "modal", "modalEdit", "link":
+	case "messages", "compose", "detail", "photo", "actions", "poll", "modal", "modalEdit", "link", "pictures", "picture":
 		return true
 	}
 	return false

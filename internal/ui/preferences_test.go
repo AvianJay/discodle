@@ -60,7 +60,7 @@ func TestPreferenceNavigation(t *testing.T) {
 	tap(64, 75, "settings")
 	tap(400, 580, "notify")
 	tap(64, 75, "settings")
-	tap(962, 812, "settings")
+	tap(962, 730, "settings")
 	if !a.db.HideIcons {
 		t.Fatal("profile pictures switch did not turn off")
 	}
@@ -84,7 +84,7 @@ func TestListPreferencesKeepSeparateCursors(t *testing.T) {
 	a.index, a.selectedServerPage = 4, 4
 	a.options()
 	a.Render()
-	a.Tap(400, 475)
+	a.Tap(400, 410)
 	if a.screen != "lists" {
 		t.Fatal("missing lists route")
 	}

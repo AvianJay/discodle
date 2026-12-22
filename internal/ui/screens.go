@@ -39,12 +39,17 @@ func (a *App) Render() *image.Gray {
 		a.alertsView()
 	case "notify":
 		a.notifySettings()
+	case "pictures":
+		a.picturesView()
+	case "picture":
+		a.pictureView()
 	case "remove":
 		a.remove()
 	case "actions", "poll", "modal", "modalEdit", "link":
 		a.actions()
 	}
 	a.drawBanner()
+	a.drawToast()
 	a.fetchIcons()
 	return a.Gray
 }
@@ -138,7 +143,7 @@ func (a *App) settingRow(y int, name, caption, symbol string, run func()) {
 	a.text(136, y+47, -34, name)
 	a.label(136, y+96, 29, a.fit(caption, 29, 790), secondary)
 	a.icon("forward", 990, y+60, 40, secondary)
-	a.hit(32, y-14, 1008, 141, run)
+	a.hit(32, y-6, 1008, 120, run)
 }
 func (a *App) remove() {
 	a.top("Remove session", "", func() {
@@ -150,7 +155,7 @@ func (a *App) remove() {
 	}, nil)
 	a.icon("lock", 536, 382, 112, black)
 	a.center(536, 569, -52, "Remove this session?", black)
-	for i, s := range []string{"This deletes saved messages and your session", "from this Kindle. Removing only the local copy", "does not sign you out on Discord."} {
+	for i, s := range []string{"This deletes saved messages, screenshots and your", "session from this Kindle. Removing only the local", "copy does not sign you out on Discord."} {
 		a.center(536, 670+61*i, 36, s, secondary)
 	}
 	if a.db.Session != "" {

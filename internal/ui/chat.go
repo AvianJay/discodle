@@ -278,16 +278,16 @@ func (a *App) messages() {
 	} else {
 		a.pager(27, 1018, 1253, true, status, older, newer)
 	}
-	a.round(35, 1311, 1002, 104, 52, mist)
-	a.icon("edit", 100, 1363, 43, secondary)
-	prefix := "#"
-	if a.server.ID == "dm" {
-		prefix = "@"
-	}
-	a.label(154, 1375, 34, a.fit("Message "+prefix+a.room.Name, 34, 722), secondary)
+	// The picture button, then the message field.
+	a.round(35, 1311, 104, 104, 52, mist)
+	a.icon("image", 87, 1363, 46, secondary)
+	a.hit(27, 1303, 120, 120, a.openPictures)
+	a.round(155, 1311, 882, 104, 52, mist)
+	a.icon("edit", 216, 1363, 43, secondary)
+	a.label(268, 1375, 34, a.fit("Message "+a.roomLabel(), 34, 612), secondary)
 	a.icon("smile", 968, 1363, 52, secondary)
 	a.hit(917, 1303, 125, 120, func() { a.writeNew(""); a.keyboard = "emoji" })
-	a.hit(30, 1303, 887, 120, func() { a.writeNew("") })
+	a.hit(147, 1303, 770, 120, func() { a.writeNew("") })
 }
 func (a *App) writeNew(reply string) {
 	a.draft = ""
