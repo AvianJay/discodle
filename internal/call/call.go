@@ -119,7 +119,8 @@ const (
 	joinLimit  = 12 * time.Second
 	moveLimit  = time.Minute // while Discord looks for another voice server
 	mostTries  = 6
-	steady     = time.Minute // after which a connection counts as repaired
+	mostAway   = 5 * time.Minute // without a connection, before the call ends
+	steady     = time.Minute     // after which a connection counts as repaired
 	shownEvery = 700 * time.Millisecond
 	leaveLimit = 1500 * time.Millisecond
 	mostCalls  = 3 // for lost headphones, before the call only waits for them

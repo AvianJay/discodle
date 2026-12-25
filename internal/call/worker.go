@@ -27,6 +27,7 @@ type worker struct {
 	again    time.Time // when to join once more
 	tries    int
 	up       time.Time // when the link first worked
+	away     time.Time // since when there is none that works
 
 	shownMute, shownDeaf bool // to the others
 	shown                time.Time
@@ -241,7 +242,7 @@ func (w *worker) adopt() {
 		return
 	}
 	w.guild, w.channel = s.Guild, s.Channel
-	w.tries, w.entered, w.leaving = 0, false, false
+	w.tries, w.entered, w.leaving, w.away = 0, false, false, time.Time{}
 	w.unlink()
 	w.state, w.server, w.asked = nil, nil, false
 	if w.online {
@@ -250,10 +251,10 @@ func (w *worker) adopt() {
 }
 
 func (w *worker) tick() {
-	now := time.Now()
+	now, up := time.Now(), false
 	if l := w.link.Load(); l != nil {
 		info := l.Info()
-		up := info.State == voice.Connected
+		up = info.State == voice.Connected
 		l.up.Store(up)
 		if up && !info.Locked {
 			if w.up.IsZero() {
@@ -284,6 +285,16 @@ func (w *worker) tick() {
 				s.Ping = info.Ping
 			}
 		})
+	}
+	switch {
+	case up:
+		w.away = time.Time{}
+	case w.away.IsZero():
+		w.away = now
+	case now.Sub(w.away) > mostAway:
+		// The network may be gone for good, and a call keeps the device awake.
+		w.end(Unreachable)
+		return
 	}
 	if w.online && w.asked && w.state != nil && now.Sub(w.shown) > shownEvery {
 		if mute, deaf := w.mine(); mute != w.shownMute || deaf != w.shownDeaf {

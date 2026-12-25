@@ -590,6 +590,37 @@ func TestCallCountsWhatWorks(t *testing.T) {
 	}
 }
 
+// Without a network a call waits, but not until the battery is empty.
+func TestCallGivesUpWithoutNetwork(t *testing.T) {
+	link := &wireLink{info: voice.Info{State: voice.Connected}}
+	w := &worker{Call: &Call{changed: make(chan struct{}, 1)}}
+	w.link.Store(&linkBox{Link: link})
+	w.tick()
+	if !w.away.IsZero() {
+		t.Error("counts a call that works")
+	}
+	link.info.State = voice.Interrupted
+	w.tick()
+	if w.away.IsZero() || w.over {
+		t.Fatalf("away since %v, over %v", w.away, w.over)
+	}
+	w.away = w.away.Add(-mostAway + time.Second)
+	if w.tick(); w.over {
+		t.Error("gives up too early")
+	}
+	link.info.State = voice.Connected
+	if w.tick(); !w.away.IsZero() {
+		t.Error("counts all breaks together")
+	}
+	// Waiting for the main gateway is no different.
+	w.link.Store(nil)
+	w.tick()
+	w.away = w.away.Add(-mostAway - time.Second)
+	if w.tick(); !w.over || w.Status().Problem != Unreachable {
+		t.Errorf("still waits: %+v", w.Status())
+	}
+}
+
 func TestCallFollowsTheServer(t *testing.T) {
 	t.Parallel()
 	s := newScene(t, nil)

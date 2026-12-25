@@ -129,7 +129,7 @@ Everything is Go and is linked into the same static ARMv7 program, which grew fr
 
 **Clocks.** The device decides when the next samples are due. A headset gets one packet for every one that it sends; packets lost on the way in would leave gaps on the way out, so the time is watched as well.
 
-**Reconnecting.** A lost voice gateway is resumed for up to 90 seconds. If that fails, or the session is over, Discodle joins again, up to six times with growing pauses. A lost main gateway does not end a call. If somebody moves the account to another channel, the call follows. If the account joins elsewhere or is removed by a moderator, the call ends and says why.
+**Reconnecting.** A lost voice gateway is resumed for up to 90 seconds. If that fails, or the session is over, Discodle joins again, up to six times with growing pauses. A lost main gateway does not end a call. Five minutes without any connection do, since a call keeps the Kindle awake. If somebody moves the account to another channel, the call follows. If the account joins elsewhere or is removed by a moderator, the call ends and says why.
 
 **Leaving.** The microphone closes first, then Discord is told, and only then the headset goes back to the Kindle, which takes some seconds. Discord is told even if something hangs.
 
