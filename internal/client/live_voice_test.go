@@ -378,8 +378,9 @@ func TestVoiceBoardIsBounded(t *testing.T) {
 	for range 40 {
 		v.Join("1", "2", false, false)
 	}
-	if n := len(v.granted()); n != 16 {
-		t.Errorf("%d requests queued", n)
+	v.Join("1", "", false, false)
+	if w := v.granted(); len(w) != mostWishes || w[len(w)-1].channel != "" {
+		t.Errorf("%d requests queued, the last one to %q", len(w), w[len(w)-1].channel)
 	}
 }
 

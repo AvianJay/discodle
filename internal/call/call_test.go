@@ -694,6 +694,54 @@ func TestCallFollowsTheServer(t *testing.T) {
 	}
 }
 
+// Discord can still tell something about the old channel when the listener has
+// already asked for another one.
+func TestCallMoveSurvivesOldNews(t *testing.T) {
+	l := &lobby{session: "main"}
+	c := &Call{mixer: audio.NewMixer(), changed: make(chan struct{}, 1), poke: make(chan struct{}, 1), gateway: l,
+		status: Status{Guild: "14", Channel: "33", Phase: Connected}}
+	news := client.VoiceSignal{State: &client.VoiceState{Guild: "14", Channel: "33", Session: "main", SelfMute: true}}
+	w := &worker{Call: c, guild: "14", channel: "33", session: "main", online: true, asked: true, state: news.State}
+	link := &wireLink{info: voice.Info{State: voice.Connected}, done: make(chan struct{})}
+	w.link.Store(&linkBox{Link: link})
+	c.Move("14", "34")
+	w.signal(news)
+	w.tick()
+	if st := c.Status(); st.Channel != "34" || st.Phase != Joining {
+		t.Errorf("shows %+v", st)
+	}
+	if !w.adopt() || w.adopt() {
+		t.Error("goes there never, or twice")
+	}
+	w.signal(news)
+	if got := l.calls(); len(got) == 0 || got[len(got)-1] != "14/34 mute" || c.Status().Channel != "34" {
+		t.Errorf("asked for %v, shows %+v", got, c.Status())
+	}
+	// Nothing happens where the call is already.
+	n := len(l.calls())
+	c.Move("14", "34")
+	if w.adopt() || len(l.calls()) != n {
+		t.Error("asked for the place it has")
+	}
+}
+
+func TestCallMovesBackAndForth(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, nil)
+	s.connected()
+	for i := range 12 {
+		from, to := []string{"33", "34"}[i%2], []string{"34", "33"}[i%2]
+		s.lobby.tell(client.VoiceSignal{State: &client.VoiceState{Guild: "14", Channel: from, Session: "main"}})
+		s.Move("14", to)
+		s.until("moved to "+to, func(st Status) bool { return st.Phase == Connected && st.Channel == to })
+		s.mu.Lock()
+		if at := s.links[len(s.links)-1].ticket.Channel; at != to {
+			t.Errorf("connected to %s instead of %s", at, to)
+		}
+		s.mu.Unlock()
+	}
+}
+
 func TestCallNewGateway(t *testing.T) {
 	t.Parallel()
 	s := newScene(t, nil)

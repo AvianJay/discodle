@@ -145,6 +145,7 @@ type Call struct {
 
 	mu       sync.Mutex
 	status   Status
+	goal     *place  // where the listener wants to go, until that has begun
 	gateway  Gateway // nil after the farewell
 	seat     *string // the server where a place was asked for
 	settings Settings
@@ -152,6 +153,8 @@ type Call struct {
 	talker   *audio.Talker
 	reopen   context.CancelFunc // ends the use of the open device
 }
+
+type place struct{ guild, channel string }
 
 // linkBox lets the goroutine of the sound device look without a lock.
 type linkBox struct {
@@ -310,6 +313,7 @@ func (c *Call) Move(guild, channel string) {
 	}
 	c.swallow()
 	c.update(func(s *Status) {
+		c.goal = &place{guild, channel}
 		s.Guild, s.Channel, s.Phase, s.Problem = guild, channel, Joining, NoProblem
 		s.Speaking, s.Since, s.Silenced = nil, time.Time{}, false
 	})

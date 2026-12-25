@@ -59,12 +59,17 @@ func (c *Call) run() {
 		case <-c.ctx.Done():
 			w.over = true
 		case s := <-c.signals:
+			w.adopt()
 			w.signal(s)
 		case <-ended:
-			w.hungUp()
+			if !w.adopt() {
+				w.hungUp()
+			}
 		case <-c.poke:
 			w.adopt()
+			w.tick()
 		case <-tick.C:
+			w.adopt()
 			w.tick()
 		}
 	}
@@ -77,11 +82,21 @@ func (c *Call) run() {
 	sound.Wait()
 }
 
+// update shows how the call is doing. That is old news once the listener has
+// asked for another channel, and must not hide the wish.
+func (w *worker) update(change func(*Status)) {
+	w.Call.update(func(s *Status) {
+		if w.goal == nil {
+			change(s)
+		}
+	})
+}
+
 func (w *worker) phase(p Phase) { w.update(func(s *Status) { s.Phase = p }) }
 
 func (w *worker) end(p Problem) {
 	w.over = true
-	w.update(func(s *Status) { s.Problem = p })
+	w.Call.update(func(s *Status) { s.Problem = p })
 }
 
 // mine is how this account appears to the others. Without a microphone it is
@@ -236,20 +251,24 @@ func (w *worker) retry(least time.Duration) {
 	w.deadline, w.again = time.Time{}, time.Now().Add(max(wait, least))
 }
 
-// adopt follows what the listener asked for.
-func (w *worker) adopt() {
-	s := w.Status()
-	if s.Guild == w.guild && s.Channel == w.channel {
-		w.tick()
-		return
+// adopt follows the listener to another channel. It returns true if there is
+// one to go to, and then nothing of the old call is left.
+func (w *worker) adopt() bool {
+	w.mu.Lock()
+	goal := w.goal
+	w.goal = nil
+	w.mu.Unlock()
+	if goal == nil || *goal == (place{w.guild, w.channel}) {
+		return false
 	}
-	w.guild, w.channel = s.Guild, s.Channel
+	w.guild, w.channel = goal.guild, goal.channel
 	w.tries, w.entered, w.leaving, w.away = 0, false, false, time.Time{}
 	w.unlink()
 	w.state, w.server, w.asked = nil, nil, false
 	if w.online {
 		w.request()
 	}
+	return true
 }
 
 func (w *worker) tick() {

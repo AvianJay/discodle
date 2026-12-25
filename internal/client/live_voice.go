@@ -63,6 +63,7 @@ type voiceWish struct {
 const (
 	mostVoiceStates = 5000
 	mostNames       = 100     // Discord answers for no more at once
+	mostWishes      = 16      // kept while there is no connection
 	voiceNonce      = "voice" // of the questions for names
 )
 
@@ -137,11 +138,12 @@ func (v *Voices) Name(guild string, users []string) {
 
 func (v *Voices) wish(w voiceWish) {
 	v.mu.Lock()
-	if len(v.wishes) < 16 {
-		v.wishes = append(v.wishes, w)
-		if w.names == nil {
-			v.parting = w.channel == ""
-		}
+	if len(v.wishes) >= mostWishes {
+		v.wishes = v.wishes[1:] // The latest is the one that counts.
+	}
+	v.wishes = append(v.wishes, w)
+	if w.names == nil {
+		v.parting = w.channel == ""
 	}
 	v.mu.Unlock()
 	select {
