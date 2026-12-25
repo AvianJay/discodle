@@ -252,7 +252,7 @@ func (c *Conn) hear(s sound, plain []byte) {
 // the queue any more is too late anyway.
 func (c *Conn) Send(frame []byte) {
 	select {
-	case c.out <- append([]byte(nil), frame...):
+	case c.out <- said{append([]byte(nil), frame...), c.hushes.Load()}:
 	default:
 	}
 }
@@ -260,13 +260,17 @@ func (c *Conn) Send(frame []byte) {
 // Pause ends the sentence after everything that is queued.
 func (c *Conn) Pause() {
 	select {
-	case c.out <- nil:
+	case c.out <- said{}:
 	default: // It also ends by itself when nothing follows.
 	}
 }
 
-// Hush throws away what was not sent yet and ends the sentence.
+// Hush throws away what was not sent yet and ends the sentence. When it
+// returns, nothing that was recorded before goes out any more.
 func (c *Conn) Hush() {
+	c.hushes.Add(1)
+	c.lips.Lock()
+	defer c.lips.Unlock()
 	for {
 		select {
 		case <-c.out:
@@ -293,28 +297,41 @@ func (c *Conn) speak(ctx context.Context, l *line) {
 		}
 		l.out.seq++
 		packet = l.out.packet(packet[:0], sealed[:n])
+		// Without Wi-Fi the packets pile up in the system. One more is too
+		// late anyway, and somebody may be waiting for Hush.
+		_ = l.sock.SetWriteDeadline(time.Now().Add(frameTime))
 		_, _ = l.sock.Write(packet)
+		_ = l.sock.SetWriteDeadline(time.Time{})
+	}
+	// say is for what was recorded, unless there was a Hush since then. The
+	// goroutine may have waited for the gateway with the frame in its hands.
+	say := func(s said) {
+		c.lips.Lock()
+		defer c.lips.Unlock()
+		if s.hushes == c.hushes.Load() && ctx.Err() == nil {
+			transmit(s.frame)
+		}
 	}
 	quiet := time.NewTimer(quietAfter)
 	defer quiet.Stop()
 	talking := false
 	last := time.Now()
 	for {
-		var frame []byte
+		var next said
 		select {
 		case <-ctx.Done():
 			return
-		case frame = <-c.out:
+		case next = <-c.out:
 		case <-quiet.C:
 		}
-		if frame != nil {
+		if next.frame != nil {
 			if !talking {
 				talking = true
 				_ = c.announce(true)
 				// The clock of the packets goes on during a pause.
 				l.out.stamp += uint32(time.Since(last)/frameTime) * frameClock
 			}
-			transmit(frame)
+			say(next)
 			last = time.Now()
 			quiet.Reset(quietAfter)
 			continue

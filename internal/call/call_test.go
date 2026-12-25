@@ -84,7 +84,8 @@ type wireLink struct {
 	done   chan struct{}
 	once   sync.Once
 
-	busy     sync.Mutex // held while its keys are being computed
+	busy     sync.Mutex    // held while its keys are being computed
+	hold     chan struct{} // keeps Close from returning
 	mu       sync.Mutex
 	info     voice.Info
 	err      error
@@ -93,10 +94,18 @@ type wireLink struct {
 	speaking []string
 }
 
-func (w *wireLink) Send([]byte)           { w.mu.Lock(); w.sent++; w.mu.Unlock() }
-func (w *wireLink) Pause()                {}
-func (w *wireLink) Hush()                 { w.mu.Lock(); w.hushed++; w.mu.Unlock() }
-func (w *wireLink) Close()                { w.once.Do(func() { close(w.done) }) }
+func (w *wireLink) Send([]byte) { w.mu.Lock(); w.sent++; w.mu.Unlock() }
+func (w *wireLink) Pause()      {}
+func (w *wireLink) Hush()       { w.mu.Lock(); w.hushed++; w.mu.Unlock() }
+func (w *wireLink) Close() {
+	w.once.Do(func() { close(w.done) })
+	w.mu.Lock()
+	hold := w.hold
+	w.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+}
 func (w *wireLink) Done() <-chan struct{} { return w.done }
 func (w *wireLink) Err() error            { w.mu.Lock(); defer w.mu.Unlock(); return w.err }
 func (w *wireLink) Info() voice.Info {
@@ -383,6 +392,29 @@ func TestCallMuteRaces(t *testing.T) {
 		s.Microphone(false)
 		s.until("closed", func(st Status) bool { return st.Sound == Playing })
 	}
+}
+
+// Something recorded can still be on its way through a link that is being
+// closed, so a mute has to reach that one, too.
+func TestCallMutesWhileReconnecting(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, nil)
+	l := s.connected()
+	hold := make(chan struct{})
+	l.set(func() { l.hold = hold })
+	s.lobby.tell(client.VoiceSignal{Server: &client.VoiceServer{Guild: "14"}}) // which went away
+	select {
+	case <-l.Done():
+	case <-time.After(8 * time.Second):
+		t.Fatal("the link stays open")
+	}
+	hushed := func() int { l.mu.Lock(); defer l.mu.Unlock(); return l.hushed }
+	before := hushed()
+	s.Mute(true)
+	if hushed() == before {
+		t.Error("the old link did not hear of it")
+	}
+	close(hold)
 }
 
 func TestCallPushToTalk(t *testing.T) {

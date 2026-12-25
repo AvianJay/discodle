@@ -109,9 +109,11 @@ func (w *worker) request() {
 }
 
 func (w *worker) unlink() {
-	if l := w.link.Swap(nil); l != nil {
+	if l := w.link.Load(); l != nil {
 		l.up.Store(false)
 		l.Close()
+		// Not earlier. Whoever mutes in the meantime has to reach it.
+		w.link.Store(nil)
 	}
 	w.up = time.Time{}
 }

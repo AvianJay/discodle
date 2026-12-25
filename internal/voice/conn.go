@@ -94,9 +94,12 @@ type Conn struct {
 	dave   *circle
 	cancel context.CancelFunc
 	done   chan struct{}
-	out    chan []byte // coded frames; nil ends a sentence
-	broken chan error  // from the packet side
+	broken chan error // from the packet side
 	tasks  sync.WaitGroup
+
+	out    chan said
+	lips   sync.Mutex    // held while something recorded goes out
+	hushes atomic.Uint32 // how often Hush was called
 
 	wire sync.Mutex // writing, and ws
 	ws   *websocket.Conn
@@ -113,6 +116,13 @@ type Conn struct {
 	err      error
 	speakers map[uint32]*speaker
 	talking  bool
+}
+
+// said is one coded frame of this account on its way out. One without sound
+// ends a sentence.
+type said struct {
+	frame  []byte
+	hushes uint32 // how often Hush had been called before
 }
 
 type speaker struct {
@@ -142,7 +152,7 @@ const (
 func Dial(t Ticket, sink Sink, opt Options) *Conn {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Conn{ticket: t, opt: opt, sink: sink, cancel: cancel, done: make(chan struct{}),
-		out: make(chan []byte, 16), broken: make(chan error, 1), seq: -1, speakers: make(map[uint32]*speaker)}
+		out: make(chan said, 16), broken: make(chan error, 1), seq: -1, speakers: make(map[uint32]*speaker)}
 	if c.opt.dial == nil {
 		if c.opt.dial = dialer(opt.Agent); !trusted(t.Endpoint) {
 			c.broken <- ErrRefused

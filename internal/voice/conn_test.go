@@ -206,6 +206,31 @@ func TestSentenceEndsWithSilence(t *testing.T) {
 
 // Some packets only fill the line, and some sentences end with a frame that is
 // cut off. Neither is somebody speaking.
+// Whoever mutes can rely on it at once, also while a frame waits for a gateway
+// that does not take anything.
+func TestHushCatchesTheLastFrame(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, 1)
+	a, b := s.join(t, "1001"), s.join(t, "1002")
+	private(t, 1, a, b)
+	id := s.ssrcOf("1001")
+	for i, secret := range []string{"\xf8first secret", "\xf8second secret"} {
+		a.wire.Lock()
+		a.Send([]byte(secret))
+		eventually(t, "the frame is on its way", func() bool { return len(a.out) == 0 })
+		time.Sleep(5 * time.Millisecond)
+		a.Hush()
+		a.wire.Unlock()
+		// The end of the sentence follows, and nothing of what was said.
+		eventually(t, "silence", func() bool { return b.heard(id, string(silence)) == 5*(i+1) })
+		if b.heard(id, secret) != 0 {
+			t.Error("a frame went out after Hush")
+		}
+		time.Sleep(quietAfter)
+	}
+	a.say(t, s, "not muted any more", b)
+}
+
 func TestPacketsWithoutSound(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, 1)
