@@ -41,8 +41,40 @@ func stockBluetooth(on bool) error {
 	return err
 }
 
-// takeover holds the chip while the firmware's service is off.
+// borrow prepares a loan of the chip. Nothing happens before take.
+func borrow() *loan {
+	return &loan{
+		set: stockBluetooth,
+		running: func() bool {
+			_, running := findHardware()
+			return running
+		},
+		free: func() bool {
+			_, running := findHardware()
+			power, err := os.ReadFile(btEnable)
+			return !running && err == nil && strings.TrimSpace(string(power)) == "0"
+		},
+		ready: func() bool {
+			state, _ := lipc(patience, getProp, btfd, "BTstate")
+			return state == "1" || state == "2"
+		},
+		cut: powerDown,
+		protect: func() (func(), error) {
+			g, err := newGuard(setProp + " " + btfd + " BTenable 1:2")
+			if err != nil {
+				return nil, err
+			}
+			return g.dismiss, nil
+		},
+		now:   time.Now,
+		pause: time.Sleep,
+	}
+}
+
+// takeover uses the chip while the firmware's service is off.
 type takeover struct {
+	loan  *loan
+	taken bool
 	hw    hardware
 	local address
 	peer  bond
@@ -50,7 +82,6 @@ type takeover struct {
 	ctl   *control
 	index uint16
 	awake *os.File
-	guard *guard
 	trace func(string)
 }
 
@@ -73,15 +104,14 @@ func holdLatency() (*os.File, error) {
 }
 
 var (
-	errStock     = errors.New("audio: the Kindle's Bluetooth service did not stop")
 	errVoiceView = errors.New("audio: Bluetooth is in use by VoiceView")
 	errAway      = errors.New("audio: headset not reachable")
 )
 
 // begin takes the chip over. On an error everything is already undone.
 func (t *takeover) begin(ctx context.Context) (err error) {
-	hw, ok := findHardware()
-	if !ok {
+	hw, running := findHardware()
+	if !running || hw.port == "" || hw.patch == "" || hw.state == "" {
 		return errors.New("audio: Bluetooth is off, or not a Broadcom chip")
 	}
 	// 2 means that nothing but ordinary audio uses Bluetooth. The screen
@@ -94,6 +124,7 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	var ok bool
 	if t.local, ok = parseAdapter(config); !ok {
 		return errors.New("audio: no Bluetooth address")
 	}
@@ -110,31 +141,16 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if t.guard, err = newGuard(setProp + " " + btfd + " BTenable 1:2"); err != nil {
+	t.step("switching the stock service off")
+	if err := t.loan.take(ctx); err != nil {
 		return err
 	}
-	t.step("switching the stock service off")
+	t.taken = true
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, t.end())
 		}
 	}()
-	if err := stockBluetooth(false); err != nil {
-		return err
-	}
-	for until := time.Now().Add(12 * time.Second); ; {
-		_, running := findHardware()
-		state, _ := os.ReadFile(btEnable)
-		if !running && strings.TrimSpace(string(state)) == "0" {
-			break
-		}
-		if time.Now().After(until) {
-			return errStock
-		}
-		if err := rest(ctx, 100*time.Millisecond); err != nil {
-			return err
-		}
-	}
 	t.step("stock service is off; powering the chip")
 	if t.awake, err = holdLatency(); err != nil {
 		return err
@@ -169,9 +185,10 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 
 // end gives the chip back. It can be called more than once.
 func (t *takeover) end() error {
-	if t.guard == nil {
+	if !t.taken {
 		return nil
 	}
+	t.taken = false
 	if t.ctl != nil {
 		_, _ = t.ctl.call(t.index, mgPowered, 0)
 		_ = t.ctl.close()
@@ -181,24 +198,12 @@ func (t *takeover) end() error {
 		_ = t.port.close()
 		t.port = nil
 	}
-	_ = t.hw.powerDown()
 	if t.awake != nil {
 		_ = t.awake.Close()
 		t.awake = nil
 	}
 	t.step("switching the stock service on")
-	if err := stockBluetooth(true); err != nil {
-		return err // The guard tries again when this program ends.
-	}
-	t.guard.dismiss()
-	t.guard = nil
-	// It starts slowly. Whoever asks next should not find it switched off.
-	for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(200 * time.Millisecond) {
-		if state, _ := lipc(patience, getProp, btfd, "BTstate"); state == "1" || state == "2" {
-			break
-		}
-	}
-	return nil
+	return t.loan.give()
 }
 
 // services asks the headset how it can carry a call.

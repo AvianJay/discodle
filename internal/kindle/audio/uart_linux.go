@@ -98,7 +98,7 @@ func (h hardware) powerUp(ctx context.Context) error {
 	return rest(ctx, 300*time.Millisecond)
 }
 
-func (h hardware) powerDown() error {
+func powerDown() error {
 	return errors.Join(poke(btEnable, "0"), poke(btClock, "0"))
 }
 
@@ -316,12 +316,12 @@ func (u *uart) attach() (uint16, error) {
 
 func (u *uart) close() error { return unix.Close(u.fd) }
 
-// findHardware reads the command line of the running service. The port and
-// the patch file differ between models and firmware versions.
-func findHardware() (hardware, bool) {
+// findHardware reads the command line of the firmware's service, if that is
+// running. The port and the patch file differ between models and versions.
+func findHardware() (h hardware, running bool) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return hardware{}, false
+		return h, false
 	}
 	for _, e := range entries {
 		if e.Name()[0] < '1' || e.Name()[0] > '9' {
@@ -335,7 +335,6 @@ func findHardware() (hardware, bool) {
 		if filepath.Base(args[0]) != "bsa_server" {
 			continue
 		}
-		var h hardware
 		for i := 1; i+1 < len(args); i++ {
 			switch args[i] {
 			case "-d":
@@ -346,7 +345,7 @@ func findHardware() (hardware, bool) {
 				h.state = args[i+1]
 			}
 		}
-		return h, h.port != "" && h.patch != "" && h.state != ""
+		return h, true
 	}
-	return hardware{}, false
+	return h, false
 }

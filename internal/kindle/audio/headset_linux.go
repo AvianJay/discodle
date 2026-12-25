@@ -45,8 +45,8 @@ type headset struct {
 
 // openHeadset takes Bluetooth over and connects the headset that the Kindle
 // is paired with. Closing the device gives Bluetooth back.
-func openHeadset(ctx context.Context, trace func(string), button, closed func()) (h *headset, err error) {
-	h = &headset{t: takeover{trace: trace}, sco: -1, gone: make(chan struct{}), closed: closed}
+func openHeadset(ctx context.Context, chip *loan, trace func(string), button, closed func()) (h *headset, err error) {
+	h = &headset{t: takeover{loan: chip, trace: trace}, sco: -1, gone: make(chan struct{}), closed: closed}
 	if err := h.t.begin(ctx); err != nil {
 		return nil, err
 	}
@@ -252,6 +252,10 @@ func (h *headset) Run(ctx context.Context, fill, heard func([]int16)) error {
 			default:
 			}
 			if now.Sub(last) > 4*time.Second {
+				if h.count.got == 0 {
+					// The headset accepted the link and does not use it.
+					return fmt.Errorf("%w: nothing came in", sound.ErrNoMicrophone)
+				}
 				return sound.ErrLost
 			}
 			continue

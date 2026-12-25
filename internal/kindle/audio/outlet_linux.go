@@ -48,6 +48,7 @@ type Outlet struct {
 
 	microphone bool
 	turn       chan struct{} // held by the open device
+	chip       *loan         // only for whoever has the turn
 
 	mu    sync.Mutex
 	awake int // calls that keep the Kindle awake
@@ -61,7 +62,7 @@ func New() *Outlet {
 			return nil
 		}
 	}
-	return &Outlet{microphone: ownChip(), turn: make(chan struct{}, 1)}
+	return &Outlet{microphone: ownChip(), turn: make(chan struct{}, 1), chip: borrow()}
 }
 
 // ownChip is true for a Broadcom chip on a serial port together with a kernel
@@ -126,7 +127,7 @@ func (o *Outlet) open(ctx context.Context, microphone, search bool) (sound.Devic
 	if !search && !outputReady() {
 		return nil, sound.ErrNoDevice
 	}
-	h, err := openHeadset(ctx, o.trace, o.Button, done)
+	h, err := openHeadset(ctx, o.chip, o.trace, o.Button, done)
 	if err != nil {
 		o.trace("no microphone: " + err.Error())
 		return nil, verdict(err)

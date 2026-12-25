@@ -32,9 +32,6 @@ func newGuard(command string) (*guard, error) {
 
 // dismiss is for after the change was undone in the regular way.
 func (g *guard) dismiss() {
-	if g == nil {
-		return
-	}
 	_, _ = io.WriteString(g.pipe, "done\n")
 	_ = g.pipe.Close()
 	_ = g.cmd.Wait()
