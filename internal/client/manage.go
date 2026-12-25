@@ -13,6 +13,9 @@ const (
 	SendMessages   = 1 << 11
 	ManageMessages = 1 << 13
 	AttachFiles    = 1 << 15
+	JoinVoice      = 1 << 20
+	SpeakVoice     = 1 << 21
+	SpeakFreely    = 1 << 25 // without holding a button
 	UseCommands    = 1 << 31
 	PinMessages    = 1 << 51
 )

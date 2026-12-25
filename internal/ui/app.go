@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"discodle/internal/call"
 	"discodle/internal/client"
 	"discodle/internal/vault"
 )
@@ -25,6 +26,7 @@ type history struct {
 	// Layout is derived from the messages; never serialize it into the vault.
 	cards []chatLine
 	pages []chatPage
+	floor int              // that the pages were made for; see chatFloor
 	view  []client.Message // what cards and pages describe; see posts
 	// Posts only this account can see. They exist for this visit alone.
 	private []client.Message
@@ -60,6 +62,7 @@ type library struct {
 	Zone  string            `json:",omitempty"`
 	Home  home              `json:",omitzero"`
 	Roles map[string]string `json:",omitempty"` // names of roles a post mentioned
+	Voice voicePrefs        `json:",omitzero"`
 }
 
 type home struct {
@@ -143,6 +146,7 @@ type App struct {
 	selectedServerPage                 int
 	db                                 library
 	live                               liveState
+	voice                              voiceState
 	alerts                             alertState
 	shots                              shotState
 	api                                *client.Client
@@ -156,6 +160,7 @@ type App struct {
 	verifiedSession, verifiedID        string
 	newClient                          func(string) *client.Client
 	startLive                          func(*client.Client) liveStream
+	startCall                          func(call.Gateway, string, string, call.Options) talk
 	login, secret, code, pass, confirm string
 	keyState
 	interactionState
@@ -201,6 +206,8 @@ type App struct {
 	// OpenLink shows an http(s) address in the device browser and returns
 	// once it is in front. Nil where there is none; the button is not drawn.
 	OpenLink func(string) error
+	// Outlet plays the sound of a call. Nil where there is no way to.
+	Outlet Outlet
 	// Gesture is true when the touch panel can be read for the screenshot
 	// gesture. It only changes what Settings and the picker say.
 	Gesture bool
@@ -213,7 +220,10 @@ func New(assetDir, path string) (*App, error) {
 	}
 	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
 	p.names, p.me = a.nameOf, func() string { return a.db.AccountID }
-	a.startLive = func(c *client.Client) liveStream { return c.StartLive() }
+	a.startLive = func(c *client.Client) liveStream { return liveConn{c.StartLive()} }
+	a.startCall = func(g call.Gateway, guild, channel string, o call.Options) talk {
+		return call.Start(g, guild, channel, o)
+	}
 	a.loadLanguage(filepath.Dir(path))
 	a.shots = shotState{dir: filepath.Join(filepath.Dir(path), "screenshots"), stale: true}
 	if err := a.initKeyboard(assetDir); err != nil {
@@ -229,6 +239,10 @@ func (a *App) Clean() bool { full := a.full; a.full = false; return full }
 func (a *App) Hide(hide bool) {
 	a.hidden = hide
 	if hide {
+		if a.voice.call != nil {
+			a.hangUp()
+			a.voice.over = "The call ended when Discodle was covered."
+		}
 		a.suspend()
 		a.pauseLive()
 		a.pics.cancel()
@@ -411,6 +425,8 @@ func (a *App) forget() {
 	a.full = true
 }
 func (a *App) resetViews() {
+	a.hangUp()
+	a.voice = voiceState{ending: a.voice.ending}
 	a.resetLive()
 	a.alerts = alertState{}
 	a.shots = shotState{dir: a.shots.dir, stale: true, saving: a.shots.saving, erased: a.shots.erased}
@@ -440,6 +456,7 @@ func (a *App) resetViews() {
 	a.returnTo = ""
 }
 func (a *App) logout() {
+	a.hangUp()
 	a.pauseLive()
 	a.write("Signing out…", "Stopped waiting. Discord may have signed out this session.", func(_ context.Context, api *client.Client) func() {
 		err := api.Logout()
@@ -524,6 +541,10 @@ func (a *App) choose(row client.Item) {
 		a.openServer(row)
 		return
 	}
+	if row.Voice {
+		a.openVoice(a.server, row)
+		return
+	}
 	a.enter(row)
 }
 
@@ -536,6 +557,9 @@ func (a *App) learnRooms(guild string, rows []client.Item, others map[string]str
 	for _, row := range rows {
 		if row.ID == a.room.ID {
 			a.room = row // What this account may do there can have changed.
+		}
+		if row.ID == a.voice.room.ID {
+			a.callIn(row)
 		}
 	}
 }

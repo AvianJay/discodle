@@ -1,6 +1,6 @@
 # Discodle 0.4.0 · Paperwhite 4
 
-Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
+Standalone unofficial Discord client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
 **Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Version 0.4.0 adds the features listed under [New in 0.4.0](#new-in-040); they ran against scripted responses only and still need a check on a Kindle and with a real account. Battery use and physical panel refresh remain unmeasured.
 
@@ -13,6 +13,17 @@ Standalone unofficial Discord text client for the jailbroken **Kindle Paperwhite
 - **Mentions** with a list of names, **app commands**, a **typing** line.
 - Large emoji, real headings and italics, and labels for app activities instead of `[No text content]`.
 - **Bot** and **server tag** marks beside names.
+
+## Voice channels (experimental, not released yet)
+
+Discodle can join a **voice channel** and play it through Bluetooth headphones, and use the **microphone** of a headset on a Kindle whose Bluetooth chip allows it. It does this alone, without a phone or a server, and with Discord's end-to-end encryption.
+
+- Connect the headphones in the Kindle's Bluetooth settings first. Then open a server and tap a channel with a loudspeaker.
+- **Join and listen** starts without the microphone. **Use microphone** takes three to seven seconds, because Discodle has to connect the headset itself for that, and the firmware's Bluetooth is off meanwhile.
+- **Mute**, **Deafen**, volume, voice detection or a button to hold, and a bar with the call while you read a text channel.
+- Leaving or covering Discodle ends the call and closes the microphone. Nothing that is said is stored.
+
+**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. In a real call the voices of others arrive there, are decrypted and decoded, but nobody has listened to them through headphones yet. Being heard in a real call has **not** been confirmed. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
 
 ## Install
 
@@ -118,11 +129,11 @@ Public [OAuth grants](https://docs.discord.com/developers/topics/oauth2#oauth2-s
 
 The private protocol can change. CAPTCHA, new-location verification, passkeys and other unsupported challenges stop sign-in. No token extraction, browser impersonation or verification bypass is implemented. [discord.food](https://docs.discord.food/authentication) is a research reference, not a runtime service.
 
-Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Notifications stop when the app is hidden or closed: there is no background service. No voice, thread/forum browser, uploads other than PNG pictures, or official unread-state sync. Font coverage, bidirectional layout and complex scripts are incomplete.
+Scope: up to 200 servers, non-age-restricted text and announcement channels, existing DMs and groups returned by the API. Permissions may deny reads or writes. Outgoing text is limited to 2,000 UTF-16 units. Voice and stage channels are [experimental](docs/voice.md); calls in direct messages, video and screen sharing are not supported. Notifications and calls stop when the app is hidden or closed: there is no background service. No thread/forum browser, uploads other than PNG pictures, or official unread-state sync. Font coverage, bidirectional layout and complex scripts are incomplete.
 
 ## Build
 
-Use Go 1.26+ and Python 3.10+ from the project root. No cross C toolchain is required.
+Use Go 1.27+ and Python 3.10+ from the project root. No cross C toolchain is required.
 
 ```sh
 go test ./...
@@ -132,4 +143,4 @@ python tools/package.py
 
 The build produces ZIPs for the Kindle and sources, a local installer, and a repository under `dist/`. For hosting, publish `packages/` before `manifest.json` under the same URL prefix. The generator builds a single-package index; don't overwrite a shared repository with it.
 
-See [architecture and verification](docs/architecture.md), [Discord research](docs/discord.md) and [platform comparison and device checklist](docs/platform.md).
+See [architecture and verification](docs/architecture.md), [voice channels](docs/voice.md), [Discord research](docs/discord.md) and [platform comparison and device checklist](docs/platform.md).

@@ -144,6 +144,14 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    hour with a chat open, and check that Live returns. In a channel of your
    own, edit, pin and delete a post, mention yourself from a second account,
    and run one app command. Watch for ghosting where the typing line changes.
-10. Test upgrade and uninstall with synthetic data. Confirm no orphaned
+10. [Voice channels](voice.md), not released yet. With headphones connected, join a
+   channel with a second account in it. Check that both hear each other,
+   the marks for speakers, **Mute**, push-to-talk, the button of the headset
+   and the volume. Switch the microphone on and off, and the headphones off
+   and on, during the call. Read a text channel meanwhile and look for gaps in
+   the sound while pages are drawn. Leave with the bar, the power button and
+   the power icon. Afterwards the Kindle's Bluetooth must be on and play an
+   audio book, and `ps` must show no `gst-launch-0.10`.
+11. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.

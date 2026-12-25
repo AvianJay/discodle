@@ -16,6 +16,7 @@ import (
 
 	"discodle/internal/display"
 	"discodle/internal/kindle"
+	"discodle/internal/kindle/audio"
 	"discodle/internal/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -44,10 +45,23 @@ func run() error {
 	touch := kindle.OpenTouch()
 	defer touch.Close()
 	a.Gesture = touch != nil
+	// A headset can press its button at any time, on a goroutine of its own.
+	button := make(chan struct{}, 1)
+	if outlet := audio.New(); outlet != nil {
+		outlet.Button = func() {
+			select {
+			case button <- struct{}{}:
+			default:
+			}
+		}
+		a.Outlet = outlet
+	}
 	w, err := display.Open(touch.Paired)
 	if err != nil {
 		return err
 	}
+	// After the window is gone, so that nobody has to watch it.
+	defer a.AwaitCallEnd(12 * time.Second)
 	defer w.Close()
 	defer a.PauseUpdates()
 	var browser *kindle.Browser
@@ -77,6 +91,10 @@ func run() error {
 			switch e.Kind {
 			case "tap":
 				a.Tap(e.X*ui.Width/width, e.Y*ui.Height/height)
+			case "press":
+				paint = a.Press(e.X*ui.Width/width, e.Y*ui.Height/height)
+			case "release":
+				paint = a.Release()
 			case "hide", "show":
 				hidden = e.Kind == "hide"
 				a.Hide(hidden)
@@ -94,6 +112,14 @@ func run() error {
 			paint = a.OnLive(event, ok)
 		case <-a.LiveWake():
 			paint = a.FlushLive()
+		case <-a.CallChanged():
+			paint = a.OnCall()
+		case <-a.VoicesChanged():
+			paint = a.OnVoices()
+		case <-a.CallDue():
+			paint = a.FlushCall()
+		case <-button:
+			paint = a.HeadsetButton()
 		case <-a.SaveDue():
 			a.SaveLive()
 			paint = false

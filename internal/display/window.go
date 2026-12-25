@@ -21,7 +21,8 @@ import (
 const title = "L:A_N:application_PC:N_ID:org.discodle.app_O:U"
 
 type Event struct {
-	Kind string // tap, expose, hide, show, close
+	// press, then tap or, if it was none, release; expose, hide, show, close
+	Kind string
 	X, Y int
 }
 
@@ -175,6 +176,9 @@ func (w *Window) translate(raw xgb.Event) Event {
 	case x.ButtonPressEvent:
 		if e.Detail == x.ButtonIndex1 {
 			w.pressed, w.pressX, w.pressY = true, int(e.EventX), int(e.EventY)
+			if !w.hidden.Load() {
+				return Event{Kind: "press", X: w.pressX, Y: w.pressY}
+			}
 		}
 	case x.ButtonReleaseEvent:
 		// Kindle X emulates the primary pointer. Don't trigger twice on
@@ -187,13 +191,11 @@ func (w *Window) translate(raw xgb.Event) Event {
 		dx, dy := px-w.pressX, py-w.pressY
 		moved := w.pressed && dx*dx+dy*dy > tapSlop*tapSlop
 		w.pressed = false
-		if moved || w.ignore != nil && w.ignore() {
-			break
-		}
-		if !w.hidden.Load() && px >= 0 && py >= 0 &&
+		if !moved && (w.ignore == nil || !w.ignore()) && !w.hidden.Load() && px >= 0 && py >= 0 &&
 			px < w.canvas.width && py < w.canvas.height {
 			return Event{Kind: "tap", X: px, Y: py}
 		}
+		return Event{Kind: "release", X: px, Y: py}
 	case x.ExposeEvent:
 		if e.Count == 0 && !w.hidden.Load() {
 			w.invalid.Store(true)

@@ -192,7 +192,7 @@ func TestLiveFavorites(t *testing.T) {
 }
 
 func TestLiveResumeAndInvalidation(t *testing.T) {
-	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1)}
+	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var s liveSession
@@ -303,7 +303,7 @@ func TestLiveBudgetAndSlowConsumer(t *testing.T) {
 		data.body != nil {
 		t.Fatal("oversized posts must only produce hints")
 	}
-	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1)}
+	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
 	l.Watch("dm", "55")
 	for range 120 {
 		l.dispatch("MESSAGE_CREATE", data)

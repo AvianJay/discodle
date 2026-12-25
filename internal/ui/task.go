@@ -288,6 +288,7 @@ func (a *App) Tap(x, y int) {
 	}
 	at := image.Pt(x, y)
 	a.tapped = at
+	a.Release()
 	if a.task != nil && a.task.kind != reads {
 		for _, b := range a.buttons {
 			if !at.In(b.r) {

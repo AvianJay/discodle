@@ -109,7 +109,7 @@ func rolePick(r client.Role) pick {
 		stand: stand{text: "@" + r.Name, wire: "<@&" + r.ID + ">", role: r.ID}}
 }
 func roomPick(r client.Item) pick {
-	return pick{title: r.Name, sub: r.Category, icon: "hash", stand: stand{text: "#" + r.Name, wire: "<#" + r.ID + ">"}}
+	return pick{title: r.Name, sub: r.Category, icon: roomIcon(r), stand: stand{text: "#" + r.Name, wire: "<#" + r.ID + ">"}}
 }
 func commandPick(c *client.Command) pick {
 	sub := c.AppName

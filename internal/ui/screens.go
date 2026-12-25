@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"strings"
+	"time"
 
 	"discodle/internal/client"
 )
@@ -70,11 +71,17 @@ func (a *App) Render() *image.Gray {
 		a.placeSettings()
 	case "zones":
 		a.zonesView()
+	case "call":
+		a.callView()
+	case "voiceSet":
+		a.voiceSettingsView()
 	}
 	a.drawBanner()
 	a.drawToast()
 	a.fetchIcons()
 	a.fetchRoles()
+	a.voice.state, a.voice.people = a.voiceKeys()
+	a.voice.painted, a.voice.due = time.Now(), nil
 	return a.Gray
 }
 
@@ -115,13 +122,20 @@ func (a *App) serverList() {
 	a.index = a.selectedServerPage
 	a.move("guilds")
 }
-func (a *App) backToRooms() { a.move("channels") }
+func (a *App) backToRooms() {
+	if a.room.Voice {
+		a.voice.atServer, a.voice.at, a.voice.back = a.server, a.room, "channels"
+		a.move("call")
+		return
+	}
+	a.move("channels")
+}
 func (a *App) chatHeader(back func()) {
 	a.exit("back", 62, 73, 56, back)
 	if a.server.ID == "dm" {
 		a.tile(a.room, 127, 34, 76, true)
 	} else {
-		a.icon("hash", 163, 72, 57, secondary)
+		a.icon(roomIcon(a.room), 163, 72, 57, secondary)
 	}
 	open := a.screen == "messages"
 	width := 590
@@ -216,6 +230,14 @@ func (a *App) remove() {
 	}
 	a.pill(213, 1088, 646, 102, tr("Erase local copy only"), false, a.forget)
 	a.noticeAt(536, 1298, space)
+}
+
+// roomIcon tells a channel to read from one to talk in.
+func roomIcon(r client.Item) string {
+	if r.Voice {
+		return "speaker"
+	}
+	return "hash"
 }
 
 var dmHome = client.Item{ID: "dm", Name: "Direct messages"}
@@ -370,6 +392,10 @@ func (a *App) directory() {
 		top = 453
 	}
 	bottom := 1296
+	if a.barShown() {
+		bottom -= barSpace
+		a.callBar(x-10, 1304-barHeight-4, w+20)
+	}
 	if a.searching {
 		bottom = 743
 	}
@@ -420,6 +446,12 @@ func (a *App) directory() {
 	starts = append(starts, len(list))
 	category = ""
 	y = top
+	talking := map[string][]client.VoiceState{}
+	if guild := a.voiceGuild(); guild != "" {
+		for _, p := range a.peopleIn(guild, "") {
+			talking[p.Channel] = append(talking[p.Channel], p)
+		}
+	}
 	for _, row := range list[starts[a.index]:starts[a.index+1]] {
 		if row.Category != "" && row.Category != category {
 			ico, hh := "down", 64
@@ -482,6 +514,8 @@ func (a *App) directory() {
 			if guilds {
 				a.icon("forward", 994, cy, 38, quiet)
 			}
+		} else if row.Voice {
+			a.voiceRow(row, talking[row.ID], cy)
 		} else {
 			a.icon("hash", 222, cy, 44, secondary)
 			a.text(277, cy+12, 36, a.fit(row.Name, 36, 624))

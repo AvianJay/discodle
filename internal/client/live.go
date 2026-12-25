@@ -24,14 +24,16 @@ type Live struct {
 	events  chan LiveEvent
 	changed chan struct{}
 	asked   chan struct{}
+	ended   chan struct{} // closed when the connection is
 	mu      sync.Mutex
 	target  watchTarget
 	ask     memberSearch
 	reason  string      // worker-only, local diagnostic labels, never remote text
 	online  func() bool // as Client.Online
 	// Worker-only, from READY and settings updates. See live_notify.go.
-	self  string
-	rules map[string]*alertRule
+	self   string
+	rules  map[string]*alertRule
+	voices *Voices // See live_voice.go.
 }
 
 // Only a small, complete post can carry content: one in the selected
@@ -69,7 +71,7 @@ func (c *Client) StartLive() *Live {
 func dialGateway(ctx context.Context, url string) (*websocket.Conn, bool, string) {
 	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	conn, response, err := dialer.DialContext(ctx, url, http.Header{"User-Agent": {userAgent}})
+	conn, response, err := dialer.DialContext(ctx, url, http.Header{"User-Agent": {Agent}})
 	if err == nil {
 		return conn, false, ""
 	}
@@ -98,14 +100,31 @@ type liveDial func(context.Context, string) (connection *websocket.Conn, termina
 
 func openLive(token string, online func() bool, dial liveDial) *Live {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &Live{cancel: cancel, events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), asked: make(chan struct{}, 1), online: online}
+	l := &Live{cancel: cancel, events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), asked: make(chan struct{}, 1),
+		ended: make(chan struct{}), online: online, voices: newVoices()}
 	go l.run(ctx, token, dial)
 	return l
 }
 
 func (l *Live) Events() <-chan LiveEvent { return l.events }
-func (l *Live) Close()                   { l.cancel() }
 
+// Close ends the connection. After a call it gives this account the moment it
+// takes to leave the voice channel, since the program may end right away.
+func (l *Live) Close() {
+	l.cancel()
+	if l.voices.leaving() {
+		select {
+		case <-l.ended:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// Voices is who talks where, and the way into a voice channel.
+func (l *Live) Voices() *Voices { return l.voices }
+
+// Watch subscribes to a server: to the posts in the open channel or, without
+// one, to who comes and goes in its voice channels.
 func (l *Live) Watch(guildID, channelID string) {
 	if !valid(guildID) {
 		guildID = "" // Includes the local "dm" directory.
@@ -277,6 +296,7 @@ func (l *Live) pause(ctx context.Context, wait time.Duration) bool {
 }
 
 func (l *Live) run(ctx context.Context, token string, dial liveDial) {
+	defer close(l.ended)
 	defer close(l.events)
 	var session liveSession
 	l.reason = "No session"
@@ -294,6 +314,7 @@ func (l *Live) run(ctx context.Context, token string, dial liveDial) {
 		result := reconnectLive
 		if conn != nil {
 			result = l.listen(ctx, conn, token, &session)
+			l.voices.signal(VoiceSignal{Offline: true})
 		}
 		if result == stopLive || ctx.Err() != nil {
 			break
@@ -346,6 +367,8 @@ type liveData struct {
 	Settings  liveSettings `json:"user_guild_settings"`
 	resumable bool
 	body      []byte
+	people    []GuildMember // in the answer to a question for them
+	voices    []guildVoice  // instead of the body of a large message
 }
 
 // A post can carry any kind of nonce. Only this app's own are strings that
@@ -374,8 +397,14 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 		*d = liveData{} // Unrelated events can use different ID types.
 		return nil
 	}
-	if len(b) <= 32<<10 && (d.Channel != "" && (d.ID != "" || d.Person != "" && d.Message == "") || d.Nonce != "") {
+	if len(b) <= 36<<10 && (len(b) <= 32<<10 && (d.Channel != "" && (d.ID != "" || d.Person != "" && d.Message == "") || d.Nonce != "") ||
+		voiceMatters(b)) {
 		d.body = append([]byte(nil), b...)
+	}
+	if d.Nonce != "" && bytes.Contains(b, []byte(`"members"`)) {
+		var found struct{ Members []GuildMember }
+		_ = json.Unmarshal(b, &found)
+		d.people = found.Members
 	}
 	if d.Session == "" && bytes.Contains(b, []byte(`"channel_overrides"`)) {
 		d.Settings = settingsUpdate(b)
@@ -385,7 +414,7 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 
 func (l *Live) dispatch(kind string, d liveData) {
 	w := l.current()
-	if d.Guild != "" && !valid(d.Guild) {
+	if d.Guild != "" && !valid(d.Guild) || l.voice(kind, &d) {
 		return
 	}
 	e := LiveEvent{Kind: kind, GuildID: d.Guild, ChannelID: d.Channel}
@@ -452,6 +481,13 @@ func (l *Live) dispatch(kind string, d liveData) {
 		if !valid(d.ID) {
 			return
 		}
+		if kind != "GUILD_UPDATE" {
+			var states []VoiceState
+			for _, g := range d.snapshot(kind) {
+				states = append(states, g.states...)
+			}
+			l.voices.replace(d.ID, states)
+		}
 		e.GuildID = d.ID
 	case "USER_GUILD_SETTINGS_UPDATE":
 		if !d.Settings.known() {
@@ -477,12 +513,11 @@ func (l *Live) dispatch(kind string, d liveData) {
 		l.offer(e)
 		return
 	case "GUILD_MEMBERS_CHUNK":
-		var found struct{ Members []GuildMember }
-		if d.Nonce == "" || json.Unmarshal(d.body, &found) != nil {
+		if d.Nonce == "" {
 			return
 		}
 		e.Kind, e.Nonce = "MEMBERS", string(d.Nonce)
-		for _, m := range found.Members {
+		for _, m := range d.people {
 			if m.User.ID != "" && len(e.People) < searchLimit {
 				e.People = append(e.People, m.User)
 			}
@@ -568,7 +603,13 @@ func wireReason(err error, stage string) string {
 // One reader, one writer. On return, closing the socket interrupts an idle
 // reader, and closing done releases a reader waiting to deliver a frame.
 func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s *liveSession) liveResult {
-	defer conn.Close()
+	ready, pending := false, false
+	defer func() {
+		if ready && ctx.Err() != nil {
+			l.goodbye(conn)
+		}
+		conn.Close()
+	}()
 	conn.SetReadLimit(liveWireLimit)
 	frames, done := make(chan liveFrame), make(chan struct{})
 	defer close(done)
@@ -598,7 +639,6 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	var beat, subscribe, search <-chan time.Time
 	timeout := time.After(12 * time.Second)
 	stage := "HELLO"
-	ready, pending := false, false
 	heartbeat := func() bool {
 		var seq any
 		if s.id != "" {
@@ -627,11 +667,8 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 		case <-subscribe:
 			subscribe = nil
 			w := l.current()
-			if w.guild != "" && w.channel != "" && !s.subscribed[w.guild] {
-				// User Gateway subscriptions are per guild. typing=true is the
-				// base subscription, not a typing action. No member ranges.
-				sub := map[string]any{"subscriptions": map[string]any{w.guild: map[string]bool{"typing": true}}}
-				if !send(37, sub) {
+			if w.guild != "" && !s.subscribed[w.guild] {
+				if !send(37, subscription(w.guild)) {
 					return reconnectLive
 				}
 				s.subscribed[w.guild] = true
@@ -639,6 +676,10 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 				// this first subscription. Ask the UI to reconcile once.
 				l.hint(LiveEvent{Kind: "SUBSCRIBED", GuildID: w.guild})
 				subscribe = time.After(time.Second) // Coalesce rapid navigation.
+			}
+		case <-l.voices.wished:
+			if ready && !l.grant(s, send) {
+				return reconnectLive
 			}
 		case <-l.asked:
 			if ready && search == nil {
@@ -711,8 +752,12 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 						return stopLive
 					}
 					*s = liveSession{id: f.D.Session, seq: *f.S, resumeURL: f.D.ResumeURL, subscribed: make(map[string]bool)}
+					if l.self != "" {
+						l.voices.renew()
+					}
 					l.self, l.rules = string(f.D.User), nil
 					l.learn(f.D.Settings)
+					l.voices.reset(l.self)
 				}
 				if f.S != nil && *f.S > s.seq {
 					s.seq = *f.S
@@ -722,6 +767,10 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 					ready, timeout = true, nil
 					subscribe = time.After(0)
 					l.status(LiveEvent{Kind: "CONNECTED", FavoriteDMs: f.D.Settings.favorites, Session: s.id})
+					l.voices.signal(VoiceSignal{Online: s.id})
+					if !l.grant(s, send) {
+						return reconnectLive
+					}
 				} else if ready {
 					l.dispatch(f.T, f.D)
 				}
