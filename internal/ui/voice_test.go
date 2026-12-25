@@ -584,6 +584,14 @@ func TestVoiceRoster(t *testing.T) {
 	if !slices.Equal(s.crowd.names, []string{"20:5"}) {
 		t.Errorf("%q", s.crowd.names)
 	}
+	// The answer can get lost, and a new session does not know the name.
+	a.voice.asked["5"] = time.Now().Add(-2 * askAgain)
+	a.OnVoices()
+	a.OnLive(client.LiveEvent{Kind: "CONNECTED", Session: "next"}, true)
+	a.OnVoices()
+	if !slices.Equal(s.crowd.names, []string{"20:5", "20:5", "20:5"}) {
+		t.Errorf("%q", s.crowd.names)
+	}
 	if !shows(a, "Aiko, Robin, 小林"+trf(" +%d", 1)) && !shows(a, "Aiko、Robin、小林") {
 		t.Error("people are not listed")
 	}

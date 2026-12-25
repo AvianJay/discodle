@@ -62,6 +62,7 @@ type voiceWish struct {
 
 const (
 	mostVoiceStates = 5000
+	mostNames       = 100     // Discord answers for no more at once
 	voiceNonce      = "voice" // of the questions for names
 )
 
@@ -130,7 +131,7 @@ func (v *Voices) Join(guild, channel string, mute, deaf bool) {
 // Name asks for the names of people that Discord only gave a number for.
 func (v *Voices) Name(guild string, users []string) {
 	if valid(guild) && len(users) > 0 {
-		v.wish(voiceWish{guild: guild, names: users[:min(len(users), 100)]})
+		v.wish(voiceWish{guild: guild, names: users[:min(len(users), mostNames)]})
 	}
 }
 
@@ -138,7 +139,9 @@ func (v *Voices) wish(w voiceWish) {
 	v.mu.Lock()
 	if len(v.wishes) < 16 {
 		v.wishes = append(v.wishes, w)
-		v.parting = w.names == nil && w.channel == ""
+		if w.names == nil {
+			v.parting = w.channel == ""
+		}
 	}
 	v.mu.Unlock()
 	select {
@@ -400,10 +403,7 @@ func (l *Live) voice(kind string, d *liveData) bool {
 		if d.Nonce != voiceNonce {
 			return false
 		}
-		var found struct{ Members []GuildMember }
-		if json.Unmarshal(d.body, &found) == nil {
-			l.voices.name(d.Guild, found.Members)
-		}
+		l.voices.name(d.Guild, d.people)
 	default:
 		return false
 	}
@@ -531,6 +531,25 @@ func (s *liveScanner) voiceStates(g *guildVoice) bool {
 		}
 		if raw := s.end(); raw != nil {
 			g.add(raw)
+		}
+		return true
+	})
+}
+
+// members reads the people in a large answer. One with many roles takes some
+// kilobytes, and nothing but the name of it is kept.
+func (s *liveScanner) members(f *liveFrame) bool {
+	return s.elements(func() bool {
+		if len(f.D.people) >= mostNames {
+			return s.skip(3)
+		}
+		s.begin(16 << 10)
+		if !s.skip(3) {
+			return false
+		}
+		var m GuildMember
+		if raw := s.end(); raw != nil && json.Unmarshal(raw, &m) == nil && m.User.ID != "" {
+			f.D.people = append(f.D.people, m)
 		}
 		return true
 	})

@@ -269,6 +269,9 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 	}
 	switch e.Kind {
 	case "CONNECTED":
+		// A new session has forgotten the names of people in voice channels.
+		a.voice.asked = nil
+		a.OnVoices()
 		s.reason, s.wake = "", nil
 		if a.offline || s.catchUp {
 			a.catchUpLive()

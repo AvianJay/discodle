@@ -287,6 +287,10 @@ func TestVoiceLargeUpdates(t *testing.T) {
 	for _, tc := range []struct{ frame, guild string }{
 		{`{"t":"PASSIVE_UPDATE_V1","s":4,"op":0,"d":{` + filler + `"voice_states":[{"channel_id":"35","user_id":"21"}],"guild_id":"14"}}`, "14"},
 		{`{"t":"GUILD_CREATE","s":4,"op":0,"d":{"voice_states":[{"channel_id":"35","user_id":"21"}],` + filler + `"id":"14"}}`, "14"},
+		// What it is about can come last.
+		{`{"op":0,"d":{"voice_states":[{"channel_id":"35","user_id":"21"}],` + filler + `"guild_id":"14"},"s":4,"t":"PASSIVE_UPDATE_V1"}`, "14"},
+		{`{"op":0,"d":{` + filler + `"id":"14","voice_states":[{"channel_id":"35","user_id":"21"}]},"s":4,"t":"GUILD_CREATE"}`, "14"},
+		{`{"op":0,"d":{` + filler + `"guilds":[{"id":"13"},{"voice_states":[{"channel_id":"35","user_id":"21"}],"id":"14"}]},"s":4,"t":"READY_SUPPLEMENTAL"}`, "14"},
 	} {
 		f := liveFrame{Op: -1}
 		if err := streamLiveJSON(strings.NewReader(tc.frame), &f); err != nil {
@@ -303,6 +307,59 @@ func TestVoiceLargeUpdates(t *testing.T) {
 	f := liveFrame{Op: -1}
 	if err := streamLiveJSON(strings.NewReader(bad), &f); err == nil {
 		t.Error("accepted a damaged frame")
+	}
+}
+
+// Members with many roles make a long answer, and all of them have a name.
+func TestLargeAnswers(t *testing.T) {
+	answer := func(nonce string, people, roles int) string {
+		var list []string
+		for i := range people {
+			list = append(list, fmt.Sprintf(`{"roles":[%s"1"],"nick":"N%d","user":{"username":"u","id":"%d"}}`, strings.Repeat(`"1000000000000000000",`, roles), i, 100+i))
+		}
+		return `"members":[` + strings.Join(list, ",") + `],"guild_id":"14","nonce":"` + nonce + `","chunk_index":0`
+	}
+	for _, roles := range []int{0, 12, 15, 40, 240} {
+		data := answer(voiceNonce, 100, roles)
+		for _, frame := range []string{`{"t":"GUILD_MEMBERS_CHUNK","s":4,"op":0,"d":{` + data + `}}`, `{"op":0,"d":{` + data + `},"s":4,"t":"GUILD_MEMBERS_CHUNK"}`} {
+			f := liveFrame{Op: -1}
+			if err := streamLiveJSON(strings.NewReader(frame), &f); err != nil {
+				t.Fatal(err)
+			}
+			l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
+			for i := range 100 {
+				l.voices.update(VoiceState{Guild: "14", Channel: "35", User: User{ID: fmt.Sprint(100 + i)}})
+			}
+			l.dispatch(f.T, f.D)
+			for _, s := range l.voices.In("14") {
+				if s.User.Display() == "" {
+					t.Fatalf("%d bytes: nobody knows %s", len(frame), s.User.ID)
+				}
+			}
+			if len(l.events) != 0 {
+				t.Error("answers a question that nobody has asked")
+			}
+		}
+	}
+	// The same for a name in a post, which has another way to go.
+	f := liveFrame{Op: -1}
+	if err := streamLiveJSON(strings.NewReader(`{"t":"GUILD_MEMBERS_CHUNK","s":4,"op":0,"d":{`+answer("n-mei", 8, 249)+`}}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
+	l.dispatch(f.T, f.D)
+	select {
+	case e := <-l.events:
+		if e.Kind != "MEMBERS" || e.Nonce != "n-mei" || len(e.People) != 8 || e.People[7].Display() != "N7" {
+			t.Errorf("%+v", e)
+		}
+	default:
+		t.Error("no answer")
+	}
+	// An endless answer costs no memory.
+	f = liveFrame{Op: -1}
+	if err := streamLiveJSON(strings.NewReader(`{"t":"GUILD_MEMBERS_CHUNK","s":4,"op":0,"d":{`+answer(voiceNonce, 5000, 1)+`}}`), &f); err != nil || len(f.D.people) != mostNames {
+		t.Errorf("%v, %d people", err, len(f.D.people))
 	}
 }
 
@@ -323,5 +380,25 @@ func TestVoiceBoardIsBounded(t *testing.T) {
 	}
 	if n := len(v.granted()); n != 16 {
 		t.Errorf("%d requests queued", n)
+	}
+}
+
+// The program waits a moment before it ends while Discord still thinks that
+// this account is in a channel. A question about names does not change that.
+func TestVoicesPart(t *testing.T) {
+	v := newVoices()
+	v.signal(VoiceSignal{Online: "main"})
+	v.Join("20", "50", true, false)
+	if v.leaving() {
+		t.Error("leaves while it comes")
+	}
+	v.Join("20", "", false, false)
+	v.Name("20", []string{"2"})
+	if !v.leaving() {
+		t.Error("forgot that it leaves")
+	}
+	v.Join("20", "51", true, false)
+	if v.leaving() {
+		t.Error("leaves although it goes somewhere else")
 	}
 }

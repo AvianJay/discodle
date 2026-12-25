@@ -367,7 +367,8 @@ type liveData struct {
 	Settings  liveSettings `json:"user_guild_settings"`
 	resumable bool
 	body      []byte
-	voices    []guildVoice // instead of the body of a large message
+	people    []GuildMember // in the answer to a question for them
+	voices    []guildVoice  // instead of the body of a large message
 }
 
 // A post can carry any kind of nonce. Only this app's own are strings that
@@ -399,6 +400,11 @@ func (d *liveData) UnmarshalJSON(b []byte) error {
 	if len(b) <= 36<<10 && (len(b) <= 32<<10 && (d.Channel != "" && (d.ID != "" || d.Person != "" && d.Message == "") || d.Nonce != "") ||
 		voiceMatters(b)) {
 		d.body = append([]byte(nil), b...)
+	}
+	if d.Nonce != "" && bytes.Contains(b, []byte(`"members"`)) {
+		var found struct{ Members []GuildMember }
+		_ = json.Unmarshal(b, &found)
+		d.people = found.Members
 	}
 	if d.Session == "" && bytes.Contains(b, []byte(`"channel_overrides"`)) {
 		d.Settings = settingsUpdate(b)
@@ -507,12 +513,11 @@ func (l *Live) dispatch(kind string, d liveData) {
 		l.offer(e)
 		return
 	case "GUILD_MEMBERS_CHUNK":
-		var found struct{ Members []GuildMember }
-		if d.Nonce == "" || json.Unmarshal(d.body, &found) != nil {
+		if d.Nonce == "" {
 			return
 		}
 		e.Kind, e.Nonce = "MEMBERS", string(d.Nonce)
-		for _, m := range found.Members {
+		for _, m := range d.people {
 			if m.User.ID != "" && len(e.People) < searchLimit {
 				e.People = append(e.People, m.User)
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 )
 
 const liveStartupLimit = 128 << 20
@@ -50,8 +51,17 @@ func streamLiveJSON(r io.Reader, f *liveFrame) error {
 	if s.total > liveInflatedLimit && !startupFrame(&next) {
 		return errLiveInflatedLimit
 	}
+	if next.T != "GUILD_MEMBERS_CHUNK" {
+		next.D.Nonce = "" // The other answers are worth nothing without a body.
+	}
 	*f = next
 	return nil
+}
+
+// may is true for an event of one of these types, and as long as the type is
+// not known. The scanner sees everything only once.
+func (f *liveFrame) may(types ...string) bool {
+	return f.T == "" || slices.Contains(types, f.T)
 }
 
 func startupFrame(f *liveFrame) bool {
@@ -204,6 +214,8 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 				dst = &f.D.Channel
 			case "message_id":
 				dst = &f.D.Message
+			case "nonce":
+				dst = &f.D.Nonce
 			case "channel_overrides":
 				dst, maxSize = &overrides, 512<<10
 			case "message_notifications":
@@ -222,11 +234,15 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 			if !s.fields(f, true) {
 				return false
 			}
-		} else if data && name == "guilds" && f.T == "READY_SUPPLEMENTAL" {
+		} else if data && name == "guilds" && f.may("READY_SUPPLEMENTAL") {
 			if !s.voiceGuilds(f) {
 				return false
 			}
-		} else if data && name == "voice_states" && (f.T == "GUILD_CREATE" || f.T == "PASSIVE_UPDATE_V1") {
+		} else if data && name == "members" && f.may("GUILD_MEMBERS_CHUNK") {
+			if !s.members(f) {
+				return false
+			}
+		} else if data && name == "voice_states" && f.may("GUILD_CREATE", "PASSIVE_UPDATE_V1") {
 			var g guildVoice
 			if !s.voiceStates(&g) {
 				return false

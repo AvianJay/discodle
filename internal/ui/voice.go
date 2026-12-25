@@ -71,8 +71,8 @@ type voiceState struct {
 	people  string
 	painted time.Time
 	due     <-chan time.Time
-	asked   map[string]bool // whose names were asked for
-	holding func(bool)      // the control under the finger
+	asked   map[string]time.Time // when somebody's name was asked for
+	holding func(bool)           // the control under the finger
 }
 
 const (
@@ -82,6 +82,7 @@ const (
 	markPace = 1200 * time.Millisecond
 	// The list of channels is calmer still.
 	listPace = 3 * time.Second
+	askAgain = time.Minute // for a name that did not come
 
 	barSpace  = 98 // taken from a page that shows the bar of the call
 	barHeight = 84
@@ -275,12 +276,13 @@ func (a *App) OnVoices() bool {
 		return false
 	}
 	var unknown []string
+	now := time.Now()
 	for _, s := range r.In(guild) {
-		if id := s.User.ID; s.User.Display() == "" && !a.voice.asked[id] && len(unknown) < 100 {
+		if id := s.User.ID; s.User.Display() == "" && now.Sub(a.voice.asked[id]) > askAgain && len(unknown) < 100 {
 			if a.voice.asked == nil {
-				a.voice.asked = map[string]bool{}
+				a.voice.asked = map[string]time.Time{}
 			}
-			a.voice.asked[id] = true
+			a.voice.asked[id] = now
 			unknown = append(unknown, id)
 		}
 	}
