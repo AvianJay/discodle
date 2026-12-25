@@ -8,8 +8,8 @@ Discodle can join a Discord voice channel by itself and play it through Bluetoot
 | --- | --- | --- |
 | Sound through Bluetooth headphones | heard by a person: test tones through the same player, started by hand | |
 | Microphone of a headset | recorded with an earlier version of this code: speech from a loudspeaker, over CVSD | |
-| Join, stay in and leave a real voice channel | yes, listening, with nobody else there | |
-| Recover from a lost network | yes, 20 s without packets in a real call | |
+| Join, stay in and leave a real voice channel | yes, up to 25 minutes, listening, with nobody else there | |
+| Recover from a lost network | yes, 20 s without packets and 20 s without Wi-Fi in a real call | |
 | Hear another person in a real call | **not yet** | complete path, fake server |
 | Be heard in a real call | **not yet** | complete path, fake server |
 | End-to-end encryption with other people | **not yet** | real MLS keys and commits, up to four members, also run on the PW4 |
@@ -56,7 +56,7 @@ LIPC, the firmware's message bus, has what is needed to steer it. `com.lab126.bt
 
 ### Listening
 
-`internal/kindle/audio/player_linux.go` starts `gst-launch-0.10` with `mixersink` and feeds it 48 kHz stereo through a pipe of 4 KiB. The firmware does the rest, as for an audio book. The mixer takes samples at the speed at which they are heard, so the full pipe is the clock of the call. If headphones are paired but not connected, `btfd` is asked once to bring them back, without a dialog. That fails after about six seconds, and the next attempt follows after 1, 2, 4 … 30 seconds.
+`internal/kindle/audio/player_linux.go` starts `gst-launch-0.10` with `mixersink` and feeds it 48 kHz stereo through a pipe of 4 KiB. The firmware does the rest, as for an audio book. The mixer takes samples at the speed at which they are heard, so the full pipe is the clock of the call. If headphones are paired but not connected, `btfd` is asked to bring them back, without a dialog. That fails after about six seconds, and meanwhile the Wi-Fi suffers, because the chip has one antenna for both. So Discodle asks up to three times and then only looks every five seconds whether the headphones have connected by themselves, as most do when they are switched on. The arrows on the call's page start another search.
 
 ### The microphone
 
@@ -82,6 +82,7 @@ Two things were needed for a clean stream. The deepest idle state of the process
 | | |
 | --- | --- |
 | Quiet call in the app, no headphones | 2 % of the processor, 28 MB resident |
+| Quiet call of 25 minutes without the interface | 3.3 % of the processor, 13 MB resident, no interruption, longest pause of the Go runtime 9 ms |
 | Kindle's own player and mixer while sound plays | about 16 % |
 | Three voices at once, decoded and mixed, for A2DP / for a headset | 13 % / 9 % |
 | Microphone: gate, level control and Opus | 6 % |
@@ -99,17 +100,16 @@ At most eight people are decoded at the same time. More would take too much of t
 ## How it is built
 
 ```text
-client.Live ── main gateway: who is where, op 4, the ticket ─┐
-                                                             │
-ui/voice.go ── buttons, status ── call.Call ── worker: joins, reconnects, repairs
-                                     │
-              ┌──────────────────────┴─────────────────────┐
-        voice.Conn                                   audio.Device
-  WebSocket v8, UDP, RTP,                      player: GStreamer → A2DP
-  AES-GCM / XChaCha20, DAVE                    headset: HFP → SCO, both ways
-              │                                            │
-              └── packets ── audio.Mixer ── samples ───────┤
-              └── packets ── audio.Talker ─ samples ───────┘
+                         ui/voice.go: pages and buttons
+                                       │
+client/live_voice.go ───────────── call.Call: joins, reconnects, reopens the device
+who is where, op 4, the ticket      │      │
+                           voice.Conn      audio.Device
+              WebSocket v8, UDP, RTP,      player: GStreamer → A2DP
+            AES-GCM / XChaCha20, DAVE      headset: HFP, SCO both ways
+                                    │      │
+              packets of the others → audio.Mixer → samples
+                      packets to send ← audio.Talker ← microphone
 ```
 
 - `internal/voice` speaks to one voice server: gateway version 8, heartbeats, resume, IP discovery, RTP, transport encryption, and DAVE through [dave-go](https://github.com/thomas-vilte/dave-go). It knows nothing about devices.
@@ -149,7 +149,9 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 **On the PW4, with a real account** and the owner's consent, in one voice channel with nobody else in it:
 
 - Joined and left several times, with a diagnostic program that plays nothing and with the app. Transport encryption `aead_aes256_gcm_rtpsize`, DAVE version 1 announced by the server.
+- 25 minutes without an interruption, while headphones were searched for in vain.
 - 20 seconds without any packets: the loss was noticed after about 4 seconds, and the call was back about 2 seconds after the network.
+- 20 seconds in airplane mode, with the app: the network was back 7 seconds after the switch, and the call 5 seconds later. A disconnection that the Kindle repaired by itself at once went unnoticed.
 - The app in Traditional Chinese: channel list, the page of the channel, join, status without headphones, the bar in the channel list and in a text chat, hanging up from the bar, and the power button, which ends the call.
 
 **On the PW4, without Discord:** test tones over A2DP, heard by a person. Takeover, hands-free set-up, packets in both directions over CVSD and mSBC, and the return of the firmware's Bluetooth, several times and after `kill -9`. A loudspeaker near the headset was recorded, and the loudness over time matched what was played. The tests of `internal/voice`, `internal/audio` and `internal/call`, including a group of four with real MLS messages against a local server.

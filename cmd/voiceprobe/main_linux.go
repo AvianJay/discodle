@@ -56,7 +56,7 @@ func run(ctx context.Context, mic bool, length time.Duration, tone, level float6
 	trace(fmt.Sprintf("can use a microphone: %v", outlet.Microphone()))
 	outlet.Awake(true)
 	defer outlet.Awake(false)
-	device, err := outlet.Open(ctx, mic)
+	device, err := outlet.Open(ctx, mic, true)
 	if err != nil {
 		return err
 	}

@@ -90,15 +90,17 @@ func (o *Outlet) trace(s string) {
 	}
 }
 
-// Open finds the headphones, which takes several seconds with a microphone.
-// One device can be open at a time; this waits for the last one to be closed.
-func (o *Outlet) Open(ctx context.Context, microphone bool) (sound.Device, error) {
+// Open takes the headphones into use, which needs several seconds with a
+// microphone. Those that are not connected are only called with search: the
+// chip has one antenna for that and for the Wi-Fi. One device can be open at a
+// time; this waits for the last one to be closed.
+func (o *Outlet) Open(ctx context.Context, microphone, search bool) (sound.Device, error) {
 	select {
 	case o.turn <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	device, err := o.open(ctx, microphone)
+	device, err := o.open(ctx, microphone, search)
 	if err != nil {
 		<-o.turn
 		return nil, err
@@ -106,10 +108,10 @@ func (o *Outlet) Open(ctx context.Context, microphone bool) (sound.Device, error
 	return device, nil
 }
 
-func (o *Outlet) open(ctx context.Context, microphone bool) (sound.Device, error) {
+func (o *Outlet) open(ctx context.Context, microphone, search bool) (sound.Device, error) {
 	done := func() { <-o.turn }
 	if !microphone {
-		if err := o.connected(ctx); err != nil {
+		if err := o.connected(ctx, search); err != nil {
 			return nil, err
 		}
 		return openPlayer(o.trace, done)
@@ -119,6 +121,10 @@ func (o *Outlet) open(ctx context.Context, microphone bool) (sound.Device, error
 	}
 	if state, err := lipc(patience, getProp, btfd, "BTstate"); err == nil && state == "0" {
 		return nil, sound.ErrOff
+	}
+	// Every attempt switches the firmware's Bluetooth off and on again.
+	if !search && !outputReady() {
+		return nil, sound.ErrNoDevice
 	}
 	h, err := openHeadset(ctx, o.trace, o.Button, done)
 	if err != nil {
@@ -147,8 +153,8 @@ func outputReady() bool {
 }
 
 // connected makes sure that the firmware's service has something to play to.
-// Headphones that were not used for a while are asked to come back.
-func (o *Outlet) connected(ctx context.Context) error {
+// With search, headphones that were not used for a while are asked to come back.
+func (o *Outlet) connected(ctx context.Context, search bool) error {
 	if outputReady() {
 		return nil
 	}
@@ -158,6 +164,9 @@ func (o *Outlet) connected(ctx context.Context) error {
 	}
 	if state == "0" {
 		return sound.ErrOff
+	}
+	if !search {
+		return sound.ErrNoDevice
 	}
 	if _, err := lipc(patience, setProp, btfd, "ensureBTconnection", askQuietly); err != nil {
 		return sound.ErrNoDevice

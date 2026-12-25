@@ -26,7 +26,9 @@ type Gateway interface {
 
 // Outlet opens the sound devices of this machine, which can take seconds.
 type Outlet interface {
-	Open(ctx context.Context, microphone bool) (audio.Device, error)
+	// Open takes headphones that are connected. With search it also calls
+	// for those that are not, which costs power and disturbs the Wi-Fi.
+	Open(ctx context.Context, microphone, search bool) (audio.Device, error)
 }
 
 // Link is a connection to a voice server. See voice.Conn.
@@ -119,6 +121,7 @@ const (
 	steady     = time.Minute // after which a connection counts as repaired
 	shownEvery = 700 * time.Millisecond
 	leaveLimit = 1500 * time.Millisecond
+	mostCalls  = 3 // for lost headphones, before the call only waits for them
 )
 
 type Call struct {
@@ -354,9 +357,20 @@ func (c *Call) trace(s string) {
 	}
 }
 
+// pause is how long to wait after so many failures. Headphones that were
+// switched on report by themselves, and looking whether they did is cheap.
+// Anything else that goes wrong again and again is given more time.
+func pause(failures int, err error) time.Duration {
+	most := 30 * time.Second
+	if errors.Is(err, audio.ErrNoDevice) || errors.Is(err, audio.ErrOff) {
+		most = 5 * time.Second
+	}
+	return min(time.Second<<min(failures, 5), most)
+}
+
 // play keeps a sound device open for the length of the call.
 func (c *Call) play() {
-	rest := time.Second
+	failures := 0
 	for c.ctx.Err() == nil {
 		ctx, cancel := context.WithCancel(c.ctx)
 		c.mu.Lock()
@@ -368,13 +382,13 @@ func (c *Call) play() {
 				s.Sound = Opening
 			}
 		})
-		device, err := c.opt.Outlet.Open(ctx, microphone)
+		device, err := c.opt.Outlet.Open(ctx, microphone, failures < mostCalls)
 		if err == nil {
 			began := time.Now()
 			err = c.use(ctx, device)
 			_ = device.Close()
 			if time.Since(began) > steady/2 {
-				rest = time.Second
+				failures = 0
 			}
 		}
 		if err == nil {
@@ -387,7 +401,7 @@ func (c *Call) play() {
 		}
 		if switched {
 			cancel()
-			rest = time.Second
+			failures = 0
 			c.update(func(s *Status) { s.Sound, s.Talking = Opening, false })
 			continue
 		}
@@ -402,10 +416,12 @@ func (c *Call) play() {
 		c.update(func(s *Status) { s.Sound, s.Trouble, s.Talking = Broken, err, false })
 		select {
 		case <-ctx.Done():
-		case <-time.After(rest):
+		case <-time.After(pause(failures, err)):
+		}
+		if failures++; ctx.Err() != nil {
+			failures = 0 // The listener does not want to wait.
 		}
 		cancel()
-		rest = min(2*rest, 30*time.Second)
 	}
 	c.update(func(s *Status) { s.Sound, s.Talking = NoSound, false })
 }

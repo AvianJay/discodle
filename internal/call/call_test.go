@@ -122,6 +122,7 @@ func (w *wireLink) count() int { w.mu.Lock(); defer w.mu.Unlock(); return w.sent
 type room struct {
 	mu        sync.Mutex
 	opened    []bool // with a microphone?
+	searched  []bool // or only looked whether something is connected
 	open      int
 	err       error
 	noMic     bool
@@ -129,10 +130,10 @@ type room struct {
 	breakNext bool
 }
 
-func (r *room) Open(ctx context.Context, microphone bool) (audio.Device, error) {
+func (r *room) Open(ctx context.Context, microphone, search bool) (audio.Device, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.opened = append(r.opened, microphone)
+	r.opened, r.searched = append(r.opened, microphone), append(r.searched, search)
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -419,6 +420,43 @@ func TestCallHeadphones(t *testing.T) {
 	s.until("found again", func(st Status) bool { return st.Sound == Playing })
 	if st := s.Status(); st.Phase != Connected {
 		t.Errorf("the call suffered: %+v", st)
+	}
+}
+
+// Headphones that stay away are called a few times, and then only waited for.
+func TestCallStopsSearching(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, func(s *scene) { s.room.err = audio.ErrNoDevice })
+	searched := func() []bool {
+		s.room.mu.Lock()
+		defer s.room.mu.Unlock()
+		return append([]bool(nil), s.room.searched...)
+	}
+	for end := time.Now().Add(20 * time.Second); len(searched()) <= mostCalls; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("looked %v", searched())
+		}
+	}
+	if got := searched(); !reflect.DeepEqual(got, []bool{true, true, true, false}) {
+		t.Errorf("searched %v", got)
+	}
+	// Unless the listener asks for it.
+	s.Retry()
+	eventually(t, "another search", func() bool { got := searched(); return len(got) > 4 && got[4] })
+}
+
+func TestPause(t *testing.T) {
+	for _, tc := range []struct {
+		failures int
+		err      error
+		want     time.Duration
+	}{
+		{0, audio.ErrLost, time.Second}, {2, audio.ErrNoDevice, 4 * time.Second}, {3, audio.ErrNoDevice, 5 * time.Second},
+		{1000, audio.ErrOff, 5 * time.Second}, {4, audio.ErrLost, 16 * time.Second}, {1000, audio.ErrUnsupported, 30 * time.Second},
+	} {
+		if got := pause(tc.failures, tc.err); got != tc.want {
+			t.Errorf("%d failures with %v: %v", tc.failures, tc.err, got)
+		}
 	}
 }
 
