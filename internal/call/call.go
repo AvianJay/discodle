@@ -117,7 +117,8 @@ type Options struct {
 const (
 	beat       = 250 * time.Millisecond
 	joinLimit  = 12 * time.Second
-	moveLimit  = time.Minute // while Discord looks for another voice server
+	moveLimit  = time.Minute     // while Discord looks for another voice server
+	pairLimit  = 5 * time.Second // between the two parts of one move
 	mostTries  = 6
 	mostAway   = 5 * time.Minute // without a connection, before the call ends
 	steady     = time.Minute     // after which a connection counts as repaired

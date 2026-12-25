@@ -21,6 +21,7 @@ type worker struct {
 	asked    bool
 	state    *client.VoiceState // of this account
 	server   *client.VoiceServer
+	early    time.Time // when it came although there was a link already
 	entered  bool      // Discord let this account in at least once
 	leaving  bool      // it was this side that left, to come back
 	deadline time.Time // for an answer
@@ -119,7 +120,7 @@ func (w *worker) show() {
 func (w *worker) request() {
 	w.unlink()
 	w.state, w.server, w.asked = nil, nil, true
-	w.again, w.deadline = time.Time{}, time.Now().Add(joinLimit)
+	w.early, w.again, w.deadline = time.Time{}, time.Time{}, time.Now().Add(joinLimit)
 	w.show()
 }
 
@@ -157,7 +158,9 @@ func (w *worker) signal(s client.VoiceSignal) {
 			w.phase(Interrupted)
 			return
 		}
-		w.server = s.Server
+		if w.server = s.Server; w.link.Load() != nil {
+			w.early = time.Now()
+		}
 		w.connect()
 	}
 }
@@ -165,7 +168,8 @@ func (w *worker) signal(s client.VoiceSignal) {
 // placed is told where Discord has put this account.
 func (w *worker) placed(s client.VoiceState) {
 	if s.Session != "" && w.session != "" && s.Session != w.session {
-		if s.Channel != "" {
+		// Before that it is the call which this one takes over.
+		if s.Channel != "" && w.entered {
 			w.end(Elsewhere)
 		}
 		return
@@ -187,11 +191,14 @@ func (w *worker) placed(s client.VoiceState) {
 	w.channel = s.Channel
 	w.update(func(st *Status) { st.Channel, st.Silenced = s.Channel, s.Mute || s.Suppressed })
 	if moved {
-		// Somebody moved this account. The new channel needs a new ticket.
+		// Somebody moved this account. The new channel needs a new ticket,
+		// which can come before or after this.
 		w.unlink()
-		w.server, w.deadline = nil, time.Now().Add(joinLimit)
+		if time.Since(w.early) > pairLimit {
+			w.server = nil
+		}
+		w.early, w.deadline = time.Time{}, time.Now().Add(joinLimit)
 		w.phase(Connecting)
-		return
 	}
 	// This also comes after every mute. The ticket is good for one session.
 	if w.link.Load() == nil {

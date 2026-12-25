@@ -553,6 +553,24 @@ func TestCallEndsForAReason(t *testing.T) {
 	}
 }
 
+// The account can still be in a call on another device when this one joins.
+func TestCallTakesOver(t *testing.T) {
+	c := &Call{mixer: audio.NewMixer(), changed: make(chan struct{}, 1), gateway: &lobby{}}
+	w := &worker{Call: c, guild: "14", channel: "33", session: "main", online: true, asked: true}
+	from := func(session string) {
+		w.signal(client.VoiceSignal{State: &client.VoiceState{Guild: "14", Channel: "33", Session: session}})
+	}
+	if from("phone"); w.over {
+		t.Error("gave up before it began")
+	}
+	if from("main"); w.over || !w.entered {
+		t.Error("does not notice that it is in")
+	}
+	if from("phone"); !w.over || c.Status().Problem != Elsewhere {
+		t.Errorf("does not notice that it is out: %+v", c.Status())
+	}
+}
+
 func TestCallComesBack(t *testing.T) {
 	t.Parallel()
 	s := newScene(t, nil)
@@ -675,6 +693,14 @@ func TestCallFollowsTheServer(t *testing.T) {
 	st := s.until("moved", func(st Status) bool { return st.Channel == "34" && st.Phase == Connected })
 	if l := s.connected(); l.ticket.Token != "there" || l.ticket.Channel != "34" || !st.Silenced {
 		t.Errorf("%+v %+v", l.ticket, st)
+	}
+	// The ticket for the next channel can come before the news of the move.
+	asked := len(s.lobby.calls())
+	s.lobby.tell(client.VoiceSignal{Server: &client.VoiceServer{Guild: "14", Token: "early", Endpoint: "z.discord.media"}})
+	s.lobby.tell(client.VoiceSignal{State: &client.VoiceState{Guild: "14", Channel: "35", User: client.User{ID: "9"}, Session: "main"}})
+	s.until("moved again", func(st Status) bool { return st.Channel == "35" && st.Phase == Connected })
+	if l := s.connected(); l.ticket.Token != "early" || l.ticket.Channel != "35" || len(s.lobby.calls()) != asked {
+		t.Errorf("%+v, asked for %v", l.ticket, s.lobby.calls())
 	}
 	// The listener goes somewhere else, without closing the headphones.
 	opened := len(s.room.opened)
