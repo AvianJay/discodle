@@ -92,6 +92,13 @@ func (h hardware) powerUp(ctx context.Context) error {
 	if err := rest(ctx, 300*time.Millisecond); err != nil {
 		return err
 	}
+	// Once more, in case a straggler of the firmware's service has asked for
+	// the slow clock since. With that clock the kernel takes an interrupt from
+	// this port without looking at its cause, so it never ends: the Kindle
+	// stands still until its watchdog restarts it.
+	if err := poke(btClock, "1"); err != nil {
+		return err
+	}
 	if err := poke(btEnable, "1"); err != nil {
 		return err
 	}
@@ -316,36 +323,49 @@ func (u *uart) attach() (uint16, error) {
 
 func (u *uart) close() error { return unix.Close(u.fd) }
 
+// stock is what runs of the firmware's Bluetooth service. btd is the daemon,
+// and bsa_server, which it starts, speaks to the chip.
+type stock struct{ daemon, server bool }
+
+// running is also true while the service starts or stops. On the way out btd
+// ends the server, takes the power from the chip, asks for the slow clock of
+// the port, and only then ends itself. Whoever uses the port before that gets
+// the wrong clock; see powerUp.
+func (s stock) running() bool { return s.daemon || s.server }
+
 // findHardware reads the command line of the firmware's service, if that is
 // running. The port and the patch file differ between models and versions.
-func findHardware() (h hardware, running bool) {
-	entries, err := os.ReadDir("/proc")
+func findHardware(proc string) (h hardware, s stock) {
+	entries, err := os.ReadDir(proc)
 	if err != nil {
-		return h, false
+		// Unknown, and nothing may be touched then.
+		return h, stock{daemon: true}
 	}
 	for _, e := range entries {
 		if e.Name()[0] < '1' || e.Name()[0] > '9' {
 			continue
 		}
-		line, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		line, err := os.ReadFile(filepath.Join(proc, e.Name(), "cmdline"))
 		if err != nil {
 			continue
 		}
 		args := strings.Split(strings.TrimRight(string(line), "\x00"), "\x00")
-		if filepath.Base(args[0]) != "bsa_server" {
-			continue
-		}
-		for i := 1; i+1 < len(args); i++ {
-			switch args[i] {
-			case "-d":
-				h.port = args[i+1]
-			case "-p":
-				h.patch = args[i+1]
-			case "-u":
-				h.state = args[i+1]
+		switch filepath.Base(args[0]) {
+		case "btd":
+			s.daemon = true
+		case "bsa_server":
+			s.server = true
+			for i := 1; i+1 < len(args); i++ {
+				switch args[i] {
+				case "-d":
+					h.port = args[i+1]
+				case "-p":
+					h.patch = args[i+1]
+				case "-u":
+					h.state = args[i+1]
+				}
 			}
 		}
-		return h, true
 	}
-	return h, false
+	return h, s
 }
