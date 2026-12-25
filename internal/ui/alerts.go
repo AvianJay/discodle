@@ -249,7 +249,7 @@ func (a *App) bannerAlert() *alert {
 		return nil
 	}
 	switch a.screen {
-	case "guilds", "channels", "messages", "detail", "settings", "connection", "lists", "notify":
+	case "guilds", "channels", "messages", "detail", "settings", "connection", "lists", "notify", "call":
 	default:
 		return nil
 	}

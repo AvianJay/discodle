@@ -300,8 +300,13 @@ func (a *App) candidates(o client.Param, name string) []pick {
 	if o.Type == client.OptChannel && a.server.ID != "dm" {
 		for _, r := range a.db.Rooms[a.server.ID] {
 			kind := 0
-			if r.News {
+			switch {
+			case r.News:
 				kind = 5
+			case r.Stage:
+				kind = 13
+			case r.Voice:
+				kind = 2
 			}
 			if len(o.ChannelTypes) == 0 || slices.Contains(o.ChannelTypes, kind) {
 				keep(roomPick(r), r.Name)

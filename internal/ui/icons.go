@@ -122,6 +122,14 @@ func (b *iconBrush) rect(l, t, r, d, rad float64) {
 	b.arc(l+rad, t+rad, rad, 180, 270)
 }
 
+// strike crosses an icon out, with a gap on both sides of the stroke.
+func (b *iconBrush) strike() {
+	b.value = 0
+	b.segment(4, 3, 21.5, 20.5, 2.5)
+	b.value = 1
+	b.segment(3, 3, 21, 21, b.radius)
+}
+
 func (b *iconBrush) paint(name string) {
 	line, arc, rect := b.line, b.arc, b.rect
 	dot := func(x, y, r float64) { b.segment(x, y, x, y, r) }
@@ -314,6 +322,33 @@ func (b *iconBrush) paint(name string) {
 		arc(12, 11, 7, 0, 180)
 		line(12, 18, 12, 21.7)
 		line(8, 21.7, 16, 21.7)
+	case "voiceOff":
+		b.paint("voice")
+		b.strike()
+	case "headphones":
+		arc(12, 13, 9, 180, 360)
+		line(3, 13, 3, 16)
+		line(21, 13, 21, 16)
+		rect(3, 13.8, 7.2, 20.6, 1.8)
+		rect(16.8, 13.8, 21, 20.6, 1.8)
+	case "headphonesOff":
+		b.paint("headphones")
+		b.strike()
+	case "speaker":
+		line(3, 9, 7, 9, 12.5, 4, 12.5, 20, 7, 15, 3, 15, 3, 9)
+		arc(12.5, 12, 4, -50, 50)
+		arc(12.5, 12, 8.6, -52, 52)
+	case "phone":
+		// A handset lying down: the end of a call.
+		arc(12, 21, 11.5, 214, 326)
+		arc(12, 21, 6.4, 222, 318)
+		line(2.5, 14.6, 2.2, 17.6, 6.6, 18.2, 7.3, 16.7)
+		line(21.5, 14.6, 21.8, 17.6, 17.4, 18.2, 16.7, 16.7)
+	case "minus":
+		line(4, 12, 20, 12)
+	case "plus":
+		line(4, 12, 20, 12)
+		line(12, 4, 12, 20)
 	case "inbox":
 		line(2, 13, 6, 4, 18, 4, 22, 13, 22, 17)
 		arc(19, 17, 3, 0, 90)

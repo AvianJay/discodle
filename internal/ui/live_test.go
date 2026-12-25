@@ -15,11 +15,13 @@ type localStream struct {
 	guild, room string
 	closed      bool
 	searches    []string // name and nonce, in turn
+	crowd       crowd
 }
 
 func (l *localStream) Events() <-chan client.LiveEvent { return l.events }
 func (l *localStream) Watch(guild, room string)        { l.guild, l.room = guild, room }
 func (l *localStream) Close()                          { l.closed = true }
+func (l *localStream) Voices() roster                  { return &l.crowd }
 func (l *localStream) Search(_, name, nonce string)    { l.searches = append(l.searches, name, nonce) }
 
 func localLive(t *testing.T, a *App) *localStream {

@@ -124,11 +124,12 @@ func TestEvents(t *testing.T) {
 	if !w.invalid.Load() {
 		t.Fatal("expose did not invalidate display")
 	}
-	check(x.ButtonPressEvent{Detail: 1}, "")
-	check(x.ButtonReleaseEvent{Detail: 1, EventX: -1}, "")
+	check(x.ButtonPressEvent{Detail: 1}, "press")
+	check(x.ButtonReleaseEvent{Detail: 1, EventX: -1}, "release")
 	check(x.ButtonReleaseEvent{Detail: 3}, "")
 	check(x.VisibilityNotifyEvent{State: x.VisibilityFullyObscured}, "hide")
-	check(tap, "")
+	check(x.ButtonPressEvent{Detail: 1}, "")
+	check(tap, "release")
 	check(x.UnmapNotifyEvent{}, "")
 	check(x.MapNotifyEvent{}, "show")
 	if got := w.translate(tap); got != (Event{Kind: "tap", X: 23, Y: 45}) {
@@ -147,11 +148,13 @@ func TestEvents(t *testing.T) {
 	}{
 		{300, 600, 300, 600, "tap"},
 		{300, 600, 330, 640, "tap"},
-		{300, 600, 292, 1204, ""},
-		{300, 600, 361, 600, ""},
+		{300, 600, 292, 1204, "release"},
+		{300, 600, 361, 600, "release"},
 		{500, 500, 500, 500, "tap"},
 	} {
-		check(x.ButtonPressEvent{Detail: 1, EventX: tc.x0, EventY: tc.y0}, "")
+		if got := w.translate(x.ButtonPressEvent{Detail: 1, EventX: tc.x0, EventY: tc.y0}); got != (Event{Kind: "press", X: int(tc.x0), Y: int(tc.y0)}) {
+			t.Fatalf("wrong press: %v", got)
+		}
 		check(x.ButtonReleaseEvent{Detail: 1, EventX: tc.x1, EventY: tc.y1}, tc.want)
 	}
 	check(x.ButtonPressEvent{Detail: 3, EventX: 900, EventY: 900}, "")
@@ -159,9 +162,9 @@ func TestEvents(t *testing.T) {
 	// Two fingers that only brush the panel look like a tap to X.
 	two := true
 	w.ignore = func() bool { return two }
-	check(x.ButtonPressEvent{Detail: 1, EventX: 335, EventY: 500}, "")
-	check(x.ButtonReleaseEvent{Detail: 1, EventX: 335, EventY: 500}, "")
+	check(x.ButtonPressEvent{Detail: 1, EventX: 335, EventY: 500}, "press")
+	check(x.ButtonReleaseEvent{Detail: 1, EventX: 335, EventY: 500}, "release")
 	two = false
-	check(x.ButtonPressEvent{Detail: 1, EventX: 74, EventY: 81}, "")
+	check(x.ButtonPressEvent{Detail: 1, EventX: 74, EventY: 81}, "press")
 	check(x.ButtonReleaseEvent{Detail: 1, EventX: 74, EventY: 81}, "tap")
 }

@@ -17,8 +17,13 @@ type liveStream interface {
 	Events() <-chan client.LiveEvent
 	Watch(string, string)
 	Search(guild, name, nonce string)
+	Voices() roster
 	Close()
 }
+
+type liveConn struct{ *client.Live }
+
+func (l liveConn) Voices() roster { return l.Live.Voices() }
 
 type liveState struct {
 	stream                                   liveStream
@@ -101,6 +106,7 @@ func (a *App) reconnect() {
 func (a *App) setLiveEnabled(on bool) {
 	a.db.NoLive = !on
 	if !on {
+		a.hangUp()
 		a.pauseLive()
 		if a.db.Minutes < 0 {
 			a.db.Minutes = 0
@@ -113,11 +119,17 @@ func (a *App) setLiveEnabled(on bool) {
 }
 
 // Flush coalesced vault writes before hiding, exiting, or switching accounts.
-func (a *App) PauseUpdates() { a.pauseLive() }
+func (a *App) PauseUpdates() {
+	a.hangUp()
+	a.pauseLive()
+}
 
 func (a *App) pauseLive() {
 	s := &a.live
 	if s.stream != nil {
+		if a.voice.call != nil {
+			a.voice.call.Attach(nil)
+		}
 		s.stream.Close()
 		s.catchUp = true
 	}
@@ -147,11 +159,14 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		// Don't open a socket on a login, verification, or storage screen.
 		switch a.screen {
 		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify",
-			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps":
+			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps",
+			"call", "voiceSet":
 		default:
-			return nil
+			if a.voice.call == nil {
+				return nil
+			}
 		}
-		if a.offline && !s.autoConnect {
+		if a.offline && !s.autoConnect && a.voice.call == nil {
 			return nil
 		}
 		if wait := time.Until(s.nextDial); wait > 0 {
@@ -162,10 +177,14 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		}
 		s.nextDial = time.Now().Add(6 * time.Second)
 		s.stream = a.startLive(a.api)
+		if a.voice.call != nil {
+			a.voice.call.Attach(s.stream.Voices())
+		}
 	}
 	guild, room := a.server.ID, a.room.ID
-	if a.screen == "guilds" || a.screen == "channels" || room == "" {
-		guild, room = "", ""
+	if a.screen == "guilds" || a.screen == "channels" || a.screen == "call" || room == "" {
+		// Who is in a voice channel is also only told to a subscriber.
+		guild, room = a.voiceGuild(), ""
 	}
 	if guild != s.watchGuild || room != s.watchRoom {
 		s.watchGuild, s.watchRoom = guild, room
@@ -219,6 +238,10 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		return false
 	}
 	if !ok || e.Kind == "STOPPED" {
+		if a.voice.call != nil {
+			a.hangUp()
+			a.voice.over = "Discord closed the connection. The call ended."
+		}
 		a.pauseLive()
 		s.stopped = true
 		s.reason = e.Reason
@@ -352,6 +375,12 @@ func (a *App) liveReadFailed(err error) {
 		return
 	}
 	if errors.Is(err, client.ErrDenied) || errors.Is(err, client.ErrChallenge) || errors.Is(err, client.ErrStepUp) {
+		if a.voice.call != nil {
+			// A call needs the connection. Only this page stops here.
+			s.readPaused, s.reason = true, "REST denied"
+			s.clearRoom()
+			return
+		}
 		a.pauseLive()
 		s.stopped = true
 		s.reason = "REST denied"

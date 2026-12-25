@@ -33,7 +33,8 @@ const (
 type target struct {
 	r    image.Rectangle
 	run  func()
-	when uint8 // whether it works during a job; see task.go
+	when uint8           // whether it works during a job; see task.go
+	hold func(down bool) // instead of run, for as long as a finger is there
 }
 type style struct{ size, face int }
 type paper struct {

@@ -97,9 +97,11 @@ func (h *history) layout(start, end int, draw func(index, y int, stamp, header b
 	return y
 }
 func (a *App) paginate(h *history) []chatPage {
-	if h.pages != nil && len(h.cards) == len(h.view) && len(h.view) == len(h.Messages)+len(h.private) {
+	floor := a.chatFloor()
+	if h.pages != nil && h.floor == floor && len(h.cards) == len(h.view) && len(h.view) == len(h.Messages)+len(h.private) {
 		return h.pages
 	}
+	h.floor = floor
 	h.view = h.posts()
 	h.cards = make([]chatLine, len(h.view))
 	h.pages = nil
@@ -108,7 +110,7 @@ func (a *App) paginate(h *history) []chatPage {
 	}
 	for start := 0; start < len(h.view); {
 		end := start + 1
-		for end < len(h.view) && h.layout(start, end+1, nil) <= chatEnd-chatTop {
+		for end < len(h.view) && h.layout(start, end+1, nil) <= floor-chatTop {
 			end++
 		}
 		h.pages = append(h.pages, chatPage{start, end})
@@ -296,6 +298,7 @@ func (a *App) messages() {
 	} else if a.archive != nil {
 		newer = func() { a.browse(false) }
 	}
+	a.callBar(margin-7, chatEnd-barHeight-2, space+14)
 	a.fill(margin, chatEnd+5, space, 2, light)
 	if a.feedback() != "" {
 		a.noticeAt(536, 1266, space)
