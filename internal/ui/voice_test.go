@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -289,7 +290,7 @@ func TestVoiceCall(t *testing.T) {
 	// Somewhere else, with one tap.
 	touch(t, a, "Quiet corner")
 	touch(t, a, tr("Move the call here"))
-	if got := l.last(); got != "move 20/51, set 200 0 1" || a.voice.room.ID != "51" {
+	if got := l.last(); got != "set 200 0 1, move 20/51" || a.voice.room.ID != "51" {
 		t.Error(got)
 	}
 	// Moved by somebody else.
@@ -441,6 +442,106 @@ func TestVoicePermissions(t *testing.T) {
 	a.Outlet = nil
 	if shows(a, tr("Join and listen")) || !shows(a, tr("This device cannot play the sound.")) {
 		t.Error("offers a call without sound")
+	}
+}
+
+// Where this account may not be heard, its microphone does not stay open.
+func TestVoiceMicrophoneFollowsPermissions(t *testing.T) {
+	a, _, l := parlor(t)
+	mute := client.Item{ID: "54", Name: "Listening room", Category: "Voice", Voice: true, Permissions: "1049600"} // see and join
+	button := client.Item{ID: "55", Name: "Order, please", Category: "Voice", Voice: true, Permissions: "3146752"}
+	a.db.Rooms["20"] = append(a.db.Rooms["20"][:2:2], mute, button)
+	talking := func() {
+		t.Helper()
+		l.status.Microphone = false
+		a.OnCall()
+		a.move("channels")
+		touch(t, a, "Drawing table")
+		touch(t, a, map[bool]string{true: tr("Join and listen"), false: tr("Move the call here")}[a.voice.call == nil])
+		l.status.Phase, l.status.Sound = call.Connected, call.WithVoice
+		a.OnCall()
+		touch(t, a, tr("Use microphone"))
+		l.last()
+	}
+	talking()
+	a.move("channels")
+	touch(t, a, "Listening room")
+	touch(t, a, tr("Move the call here"))
+	// It closes before the call is there.
+	if got := l.last(); got != "set 100 1 1, microphone false, move 20/54" {
+		t.Error(got)
+	}
+	if !shows(a, tr("Listening only. You may not speak in this channel.")) {
+		t.Error("does not say why")
+	}
+	talking()
+	a.move("channels")
+	touch(t, a, "Order, please")
+	touch(t, a, tr("Move the call here"))
+	if got := l.last(); got != "set 100 1 1, move 20/55" {
+		t.Errorf("the rule of the channel comes too late: %s", got)
+	}
+	// Moved there by somebody else.
+	talking()
+	l.status.Channel = "54"
+	a.OnCall()
+	if got := l.last(); got != "set 100 1 1, microphone false" {
+		t.Error(got)
+	}
+	// Discord changes what this account may do.
+	talking()
+	rows := slices.Clone(a.db.Rooms["20"])
+	rows[1].Permissions = "3146752"
+	a.learnRooms("20", rows, nil)
+	if got := l.last(); got != "set 100 1 1" {
+		t.Errorf("may only speak with the button: %q", got)
+	}
+	rows = slices.Clone(rows)
+	rows[1].Permissions = "1049600"
+	a.learnRooms("20", rows, nil)
+	if got := l.last(); got != "set 100 1 1, microphone false" {
+		t.Errorf("may not speak at all: %q", got)
+	}
+}
+
+// A request that hangs must not stand between a finger and the microphone.
+func TestVoiceControlsWhileBusy(t *testing.T) {
+	a, _, l := parlor(t)
+	touch(t, a, "Drawing table")
+	touch(t, a, tr("Join and listen"))
+	l.status.Phase, l.status.Sound = call.Connected, call.WithVoice
+	a.OnCall()
+	touch(t, a, tr("Use microphone"))
+	a.move("channels")
+	l.last()
+	hang := make(chan struct{})
+	defer close(hang)
+	a.write("Sending…", "", func(context.Context, *client.Client) func() { <-hang; return func() {} })
+	a.Render()
+	bar := 1258
+	a.Tap(856, bar)
+	if got := l.last(); got != "mute true" {
+		t.Errorf("mute: %q", got)
+	}
+	a.Render()
+	a.Tap(400, bar) // The rest of the bar leads away from this page.
+	if a.screen != "channels" {
+		t.Error("left the page in the middle of a request")
+	}
+	a.Tap(960, bar)
+	if got := l.last(); got != "leave" || a.voice.call != nil {
+		t.Errorf("leave: %q", got)
+	}
+}
+
+func TestVoiceEndsBeforeSigningOut(t *testing.T) {
+	a, s, l := parlor(t)
+	touch(t, a, "Drawing table")
+	touch(t, a, tr("Join and listen"))
+	l.last()
+	a.logout()
+	if got := l.last(); got != "leave" || a.voice.call != nil || !s.closed {
+		t.Errorf("%q", got)
 	}
 }
 

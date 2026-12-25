@@ -132,6 +132,19 @@ func (a *App) applyVoice() {
 	a.planLiveSave()
 }
 
+// callIn notes the channel of the call, and what this account may do there.
+// The microphone never stays open where the page says that nobody can hear it.
+func (a *App) callIn(room client.Item) {
+	v := &a.voice
+	if v.room = room; v.call == nil {
+		return
+	}
+	v.call.Set(a.voiceSettings())
+	if v.status.Microphone && !a.mayTalk() {
+		v.call.Microphone(false)
+	}
+}
+
 // openVoice shows a voice channel without joining it.
 func (a *App) openVoice(server, room client.Item) {
 	v := &a.voice
@@ -150,11 +163,10 @@ func (a *App) openVoice(server, room client.Item) {
 func (a *App) join() {
 	v := &a.voice
 	v.over = ""
-	v.server, v.room = v.atServer, v.at
-	v.heard = map[string]time.Time{}
+	v.server, v.heard = v.atServer, map[string]time.Time{}
+	a.callIn(v.at)
 	if v.call != nil {
 		v.call.Move(v.server.ID, v.room.ID)
-		v.call.Set(a.voiceSettings())
 		v.status = v.call.Status()
 		return
 	}
@@ -235,11 +247,11 @@ func (a *App) OnCall() bool {
 	}
 	if v.status.Channel != v.room.ID {
 		// Somebody moved this account.
-		v.room = client.Item{ID: v.status.Channel, Name: tr("Voice channel"), Voice: true}
+		room := client.Item{ID: v.status.Channel, Name: tr("Voice channel"), Voice: true}
 		if _, row, ok := a.roomNamed(v.status.Channel); ok {
-			v.room = row
+			room = row
 		}
-		v.call.Set(a.voiceSettings())
+		a.callIn(room)
 		if a.screen == "call" {
 			v.at = v.room
 		}
@@ -606,6 +618,9 @@ func (a *App) callControls(floor int) int {
 		a.icon(icon, cx, 1304, 56, fg)
 		a.center(cx, 1404, 27, a.fit(caption, 27, 240), secondary)
 		a.hit(cx-118, 1236, 236, 190, run)
+		if run != nil {
+			a.flag(free)
+		}
 	}
 	type control struct {
 		icon, caption string
@@ -786,6 +801,7 @@ func (a *App) callBar(x, y, w int) {
 		end -= 104
 		a.icon(icon, end+52, y+barHeight/2, size, black)
 		a.hit(end, y-6, 104, barHeight+12, run)
+		a.flag(free) // No request may stand between a finger and the microphone.
 	}
 	open := func() { a.openVoice(v.server, v.room) }
 	if v.call == nil {

@@ -143,7 +143,8 @@ type Call struct {
 
 	mu       sync.Mutex
 	status   Status
-	gateway  Gateway
+	gateway  Gateway // nil after the farewell
+	seat     *string // the server where a place was asked for
 	settings Settings
 	device   audio.Device
 	talker   *audio.Talker
@@ -173,6 +174,9 @@ func Start(g Gateway, guild, channel string, opt Options) *Call {
 
 // Attach gives the call another main gateway, after the old one was closed.
 func (c *Call) Attach(g Gateway) {
+	if c.ctx.Err() != nil {
+		return // The call is over, and has said so.
+	}
 	c.mu.Lock()
 	old := c.gateway
 	c.gateway = g
@@ -268,7 +272,33 @@ func (c *Call) Leave() {
 	select {
 	case <-c.left:
 	case <-time.After(leaveLimit):
+		c.farewell() // The worker is busy, perhaps with the keys of a crowd.
 	}
+}
+
+// ask tells the main gateway where this account wants to be.
+func (c *Call) ask(guild, channel string, mute, deaf bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gateway != nil {
+		c.seat = &guild
+		c.gateway.Join(guild, channel, mute, deaf)
+	}
+}
+
+// farewell takes this account out of the channel. Nothing is asked for after
+// it, since the gateway may belong to the next call by then.
+func (c *Call) farewell() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gateway == nil {
+		return
+	}
+	c.gateway.Follow(nil)
+	if c.seat != nil && c.status.Problem != Elsewhere {
+		c.gateway.Join(*c.seat, "", false, false)
+	}
+	c.gateway = nil
 }
 
 // Move goes to another channel without letting go of the sound device.

@@ -84,6 +84,7 @@ type wireLink struct {
 	done   chan struct{}
 	once   sync.Once
 
+	busy     sync.Mutex // held while its keys are being computed
 	mu       sync.Mutex
 	info     voice.Info
 	err      error
@@ -98,7 +99,13 @@ func (w *wireLink) Hush()                 { w.mu.Lock(); w.hushed++; w.mu.Unlock
 func (w *wireLink) Close()                { w.once.Do(func() { close(w.done) }) }
 func (w *wireLink) Done() <-chan struct{} { return w.done }
 func (w *wireLink) Err() error            { w.mu.Lock(); defer w.mu.Unlock(); return w.err }
-func (w *wireLink) Info() voice.Info      { w.mu.Lock(); defer w.mu.Unlock(); return w.info }
+func (w *wireLink) Info() voice.Info {
+	w.busy.Lock()
+	defer w.busy.Unlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.info
+}
 func (w *wireLink) Speaking() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -128,6 +135,7 @@ type room struct {
 	noMic     bool
 	last      *headset
 	breakNext bool
+	slow      chan struct{} // giving a device back waits for this
 }
 
 func (r *room) Open(ctx context.Context, microphone, search bool) (audio.Device, error) {
@@ -170,6 +178,9 @@ func (h *headset) Microphone() int {
 }
 func (h *headset) Listen(on bool) { h.mu.Lock(); h.listen = on && h.microphone; h.mu.Unlock() }
 func (h *headset) Close() error {
+	if h.room.slow != nil {
+		<-h.room.slow
+	}
 	h.room.mu.Lock()
 	h.room.open--
 	h.room.mu.Unlock()
@@ -612,6 +623,75 @@ func TestCallNewGateway(t *testing.T) {
 	s.over()
 	if c := other.calls(); c[len(c)-1] != "14/" || other.follow != nil || s.lobby.follow != nil {
 		t.Errorf("%v", c)
+	}
+}
+
+// Giving a headset back takes seconds, in which the end of a call is no secret
+// and the next one can begin.
+func TestCallEndsBeforeTheHeadset(t *testing.T) {
+	t.Parallel()
+	slow := make(chan struct{})
+	s := newScene(t, func(s *scene) { s.room.slow = slow })
+	s.connected()
+	s.until("sound", func(st Status) bool { return st.Sound == Playing })
+	s.lobby.tell(client.VoiceSignal{State: &client.VoiceState{Guild: "14", Session: "main"}})
+	st := s.until("the end", func(st Status) bool { return st.Phase == Ended })
+	if st.Problem != Removed {
+		t.Errorf("%+v", st)
+	}
+	select {
+	case <-s.Done():
+		t.Error("done, although the headset is still in use")
+	default:
+	}
+	close(slow)
+	s.over()
+}
+
+// Discord sends a new server while the call is about to ask for one.
+func TestCallFindsAnotherServerFirst(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, nil)
+	s.connected().fail(voice.ErrStale)
+	s.until("interrupted", func(st Status) bool { return st.Phase == Interrupted })
+	s.lobby.tell(client.VoiceSignal{Server: &client.VoiceServer{Guild: "14", Token: "new", Endpoint: "z.discord.media"}})
+	if l := s.connected(); l.ticket.Token != "new" {
+		t.Fatalf("%+v", l.ticket)
+	}
+	time.Sleep(1200 * time.Millisecond) // The first pause of a retry is 500 ms.
+	if got := s.lobby.calls(); !reflect.DeepEqual(got, []string{"14/33 mute"}) {
+		t.Errorf("left a call that was fine: %v", got)
+	}
+}
+
+// Computing keys can take longer than anybody wants to wait. The account still
+// leaves in time, and the old call does nothing to the next one.
+func TestCallLeavesWhileBusy(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, nil)
+	l := s.connected()
+	l.busy.Lock()
+	time.Sleep(2 * beat) // The worker is stuck now.
+	began := time.Now()
+	s.Leave()
+	if d := time.Since(began); d > leaveLimit+time.Second {
+		t.Errorf("leaving took %v", d)
+	}
+	if got := s.lobby.calls(); !reflect.DeepEqual(got, []string{"14/33 mute", "14/"}) {
+		t.Errorf("asked for %v", got)
+	}
+	next := func(client.VoiceSignal) {}
+	s.lobby.Follow(next)
+	s.lobby.Join("14", "34", true, false)
+	l.busy.Unlock()
+	s.over()
+	if got := s.lobby.calls(); got[len(got)-1] != "14/34 mute" {
+		t.Errorf("the old call ended the next one: %v", got)
+	}
+	s.lobby.mu.Lock()
+	defer s.lobby.mu.Unlock()
+	if s.lobby.follow == nil {
+		t.Error("the old call took the signals away from the next one")
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,84 @@ func TestVoiceSignals(t *testing.T) {
 	server.Close()
 	if s := awaitSignal(t, signals); !s.Offline {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// Leaving a channel is often the last thing before the app is covered or closed,
+// and then the account must not seem to stay.
+func TestVoiceGoodbye(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // like a Kindle
+	// voiceState waits for this account to say where it wants to be.
+	voiceState := func(server *websocket.Conn) string {
+		_ = server.SetReadDeadline(time.Now().Add(5 * time.Second))
+		for {
+			var f gatewayFrame
+			if server.ReadJSON(&f) != nil {
+				return ""
+			}
+			if f.Op == 4 {
+				return string(f.D)
+			}
+		}
+	}
+	lost := 0
+	for range 40 {
+		c, server := loopbackGateway(t)
+		l := openLive(t.Name(), nil, func(context.Context, string) (*websocket.Conn, bool, string) { return c, false, "" })
+		sendFrame(t, server, testHello)
+		expectOp(t, server, 2)
+		sendFrame(t, server, readyAs)
+		expectLive(t, l, "CONNECTED")
+		l.Voices().Join("14", "33", true, false)
+		if d := voiceState(server); !strings.Contains(d, `"channel_id":"33"`) {
+			t.Fatalf("%q", d)
+		}
+		l.Voices().Join("14", "", false, false)
+		l.Close()
+		select {
+		case <-l.ended: // The program may end now.
+		default:
+			t.Fatal("did not wait until Discord was told")
+		}
+		if d := voiceState(server); d == "" {
+			lost++
+		} else if !strings.Contains(d, `"channel_id":null`) || !strings.Contains(d, `"guild_id":"14"`) {
+			t.Fatalf("%q", d)
+		}
+		server.Close()
+	}
+	if lost > 0 {
+		t.Errorf("%d of 40 times the account seemed to stay in the channel", lost)
+	}
+}
+
+// What a dying connection did not send is said by the next one, unless Discord
+// has forgotten the call along with the session.
+func TestVoiceWishesSurvive(t *testing.T) {
+	v := newVoices()
+	v.Join("14", "33", true, false)
+	v.Name("14", []string{"21"})
+	l := &Live{voices: v}
+	s := &liveSession{subscribed: map[string]bool{"14": true}}
+	if l.grant(s, func(int, any) bool { return false }) {
+		t.Fatal("nothing was sent")
+	}
+	v.Join("14", "33", false, false)
+	var sent []string
+	send := func(op int, data any) bool {
+		b, _ := json.Marshal(data)
+		sent = append(sent, fmt.Sprint(op, " ", string(b)))
+		return true
+	}
+	if !l.grant(s, send) || len(sent) != 3 || !strings.Contains(sent[0], `"self_mute":true`) || !strings.HasPrefix(sent[1], "8 ") ||
+		!strings.Contains(sent[2], `"self_mute":false`) {
+		t.Fatalf("%q", sent)
+	}
+	v.Join("14", "33", true, false)
+	v.Name("14", []string{"22"})
+	v.renew()
+	if sent = nil; !l.grant(s, send) || len(sent) != 1 || !strings.HasPrefix(sent[0], "8 ") {
+		t.Fatalf("%q in a new session", sent)
 	}
 }
 

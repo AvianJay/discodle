@@ -456,6 +456,7 @@ func (a *App) resetViews() {
 	a.returnTo = ""
 }
 func (a *App) logout() {
+	a.hangUp()
 	a.pauseLive()
 	a.write("Signing out…", "Stopped waiting. Discord may have signed out this session.", func(_ context.Context, api *client.Client) func() {
 		err := api.Logout()
@@ -558,7 +559,7 @@ func (a *App) learnRooms(guild string, rows []client.Item, others map[string]str
 			a.room = row // What this account may do there can have changed.
 		}
 		if row.ID == a.voice.room.ID {
-			a.voice.room = row
+			a.callIn(row)
 		}
 	}
 }

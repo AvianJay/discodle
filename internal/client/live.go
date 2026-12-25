@@ -24,6 +24,7 @@ type Live struct {
 	events  chan LiveEvent
 	changed chan struct{}
 	asked   chan struct{}
+	ended   chan struct{} // closed when the connection is
 	mu      sync.Mutex
 	target  watchTarget
 	ask     memberSearch
@@ -100,13 +101,24 @@ type liveDial func(context.Context, string) (connection *websocket.Conn, termina
 func openLive(token string, online func() bool, dial liveDial) *Live {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &Live{cancel: cancel, events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), asked: make(chan struct{}, 1),
-		online: online, voices: newVoices()}
+		ended: make(chan struct{}), online: online, voices: newVoices()}
 	go l.run(ctx, token, dial)
 	return l
 }
 
 func (l *Live) Events() <-chan LiveEvent { return l.events }
-func (l *Live) Close()                   { l.cancel() }
+
+// Close ends the connection. After a call it gives this account the moment it
+// takes to leave the voice channel, since the program may end right away.
+func (l *Live) Close() {
+	l.cancel()
+	if l.voices.leaving() {
+		select {
+		case <-l.ended:
+		case <-time.After(time.Second):
+		}
+	}
+}
 
 // Voices is who talks where, and the way into a voice channel.
 func (l *Live) Voices() *Voices { return l.voices }
@@ -284,6 +296,7 @@ func (l *Live) pause(ctx context.Context, wait time.Duration) bool {
 }
 
 func (l *Live) run(ctx context.Context, token string, dial liveDial) {
+	defer close(l.ended)
 	defer close(l.events)
 	var session liveSession
 	l.reason = "No session"
@@ -585,7 +598,13 @@ func wireReason(err error, stage string) string {
 // One reader, one writer. On return, closing the socket interrupts an idle
 // reader, and closing done releases a reader waiting to deliver a frame.
 func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s *liveSession) liveResult {
-	defer conn.Close()
+	ready, pending := false, false
+	defer func() {
+		if ready && ctx.Err() != nil {
+			l.goodbye(conn)
+		}
+		conn.Close()
+	}()
 	conn.SetReadLimit(liveWireLimit)
 	frames, done := make(chan liveFrame), make(chan struct{})
 	defer close(done)
@@ -615,7 +634,6 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	var beat, subscribe, search <-chan time.Time
 	timeout := time.After(12 * time.Second)
 	stage := "HELLO"
-	ready, pending := false, false
 	heartbeat := func() bool {
 		var seq any
 		if s.id != "" {
@@ -628,9 +646,6 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	for {
 		select {
 		case <-ctx.Done():
-			if ready {
-				l.goodbye(conn)
-			}
 			return stopLive
 		case <-timeout:
 			l.reason = stage + " timeout"
@@ -732,6 +747,9 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 						return stopLive
 					}
 					*s = liveSession{id: f.D.Session, seq: *f.S, resumeURL: f.D.ResumeURL, subscribed: make(map[string]bool)}
+					if l.self != "" {
+						l.voices.renew()
+					}
 					l.self, l.rules = string(f.D.User), nil
 					l.learn(f.D.Settings)
 					l.voices.reset(l.self)

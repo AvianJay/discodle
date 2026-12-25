@@ -69,20 +69,11 @@ func (c *Call) run() {
 	}
 	c.cancel()
 	c.gate()
-	c.mu.Lock()
-	g := c.gateway
-	problem := c.status.Problem
-	c.mu.Unlock()
-	if g != nil {
-		g.Follow(nil)
-		if problem != Elsewhere && w.asked {
-			g.Join(w.guild, "", false, false)
-		}
-	}
+	c.farewell()
 	close(c.left)
+	c.update(func(s *Status) { s.Phase, s.Speaking = Ended, nil })
 	w.unlink()
 	sound.Wait()
-	c.update(func(s *Status) { s.Phase, s.Speaking = Ended, nil })
 }
 
 func (w *worker) phase(p Phase) { w.update(func(s *Status) { s.Phase = p }) }
@@ -104,12 +95,7 @@ func (w *worker) mine() (mute, deaf bool) {
 func (w *worker) show() {
 	w.shownMute, w.shownDeaf = w.mine()
 	w.shown = time.Now()
-	w.mu.Lock()
-	g := w.gateway
-	w.mu.Unlock()
-	if g != nil {
-		g.Join(w.guild, w.channel, w.shownMute, w.shownDeaf)
-	}
+	w.ask(w.guild, w.channel, w.shownMute, w.shownDeaf)
 }
 
 // request asks for a place in the channel. Discord answers with a state and a
@@ -200,7 +186,7 @@ func (w *worker) connect() {
 		return
 	}
 	w.unlink()
-	w.deadline = time.Time{}
+	w.deadline, w.again = time.Time{}, time.Time{}
 	if w.Status().Phase != Interrupted {
 		w.phase(Connecting)
 	}
@@ -315,12 +301,7 @@ func (w *worker) tick() {
 	if !w.again.IsZero() && now.After(w.again) && w.online {
 		// Only a new entry brings a new ticket.
 		w.leaving = true
-		w.mu.Lock()
-		g := w.gateway
-		w.mu.Unlock()
-		if g != nil {
-			g.Join(w.guild, "", w.shownMute, w.shownDeaf)
-		}
+		w.ask(w.guild, "", w.shownMute, w.shownDeaf)
 		w.request()
 	}
 }

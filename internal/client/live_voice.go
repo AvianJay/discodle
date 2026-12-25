@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -76,6 +77,7 @@ type Voices struct {
 	changed chan struct{}
 	wishes  []voiceWish
 	wished  chan struct{}
+	parting bool // out of a channel, and Discord does not know yet
 }
 
 func newVoices() *Voices {
@@ -136,6 +138,7 @@ func (v *Voices) wish(w voiceWish) {
 	v.mu.Lock()
 	if len(v.wishes) < 16 {
 		v.wishes = append(v.wishes, w)
+		v.parting = w.names == nil && w.channel == ""
 	}
 	v.mu.Unlock()
 	select {
@@ -144,12 +147,34 @@ func (v *Voices) wish(w voiceWish) {
 	}
 }
 
+// leaving is true while the connection still has to say so.
+func (v *Voices) leaving() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.parting && v.online != ""
+}
+
 func (v *Voices) granted() []voiceWish {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	w := v.wishes
 	v.wishes = nil
 	return w
+}
+
+// again puts back what could not be sent. The next connection does it.
+func (v *Voices) again(w []voiceWish) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.wishes = append(w, v.wishes...)
+}
+
+// renew is for a new session. Discord has forgotten where this account was, and
+// the call asks for its place again.
+func (v *Voices) renew() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.wishes = slices.DeleteFunc(v.wishes, func(w voiceWish) bool { return w.names == nil })
 }
 
 // In lists the people in the voice channels of a server, by name.
@@ -387,33 +412,38 @@ func (l *Live) voice(kind string, d *liveData) bool {
 
 // grant sends what the call and the display asked for in the meantime.
 func (l *Live) grant(s *liveSession, send func(op int, data any) bool) bool {
-	for _, w := range l.voices.granted() {
-		if w.names != nil {
-			if !send(8, map[string]any{"guild_id": []string{w.guild}, "user_ids": w.names, "presences": false, "nonce": voiceNonce}) {
-				return false
-			}
-			continue
-		}
-		var guild, channel any
-		if w.guild != "" {
-			guild = w.guild
-		}
-		if w.channel != "" {
-			channel = w.channel
-			// Who comes and goes is only told for a subscribed server.
-			if w.guild != "" && !s.subscribed[w.guild] {
-				if !send(37, subscription(w.guild)) {
-					return false
-				}
-				s.subscribed[w.guild] = true
-			}
-		}
-		if !send(4, map[string]any{"guild_id": guild, "channel_id": channel, "self_mute": w.mute, "self_deaf": w.deaf,
-			"self_video": false}) {
+	wishes := l.voices.granted()
+	for i, w := range wishes {
+		if !w.send(s, send) {
+			l.voices.again(wishes[i:])
 			return false
 		}
 	}
+	l.voices.mu.Lock()
+	defer l.voices.mu.Unlock()
+	l.voices.parting = l.voices.parting && len(l.voices.wishes) > 0
 	return true
+}
+
+func (w voiceWish) send(s *liveSession, send func(op int, data any) bool) bool {
+	if w.names != nil {
+		return send(8, map[string]any{"guild_id": []string{w.guild}, "user_ids": w.names, "presences": false, "nonce": voiceNonce})
+	}
+	var guild, channel any
+	if w.guild != "" {
+		guild = w.guild
+	}
+	if w.channel != "" {
+		channel = w.channel
+		// Who comes and goes is only told for a subscribed server.
+		if w.guild != "" && !s.subscribed[w.guild] {
+			if !send(37, subscription(w.guild)) {
+				return false
+			}
+			s.subscribed[w.guild] = true
+		}
+	}
+	return send(4, map[string]any{"guild_id": guild, "channel_id": channel, "self_mute": w.mute, "self_deaf": w.deaf, "self_video": false})
 }
 
 // goodbye takes this account out of a voice channel when the connection is
