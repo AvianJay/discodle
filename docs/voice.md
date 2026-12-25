@@ -4,15 +4,15 @@ Discodle can join a Discord voice channel by itself and play it through Bluetoot
 
 **What has been shown so far, and how:**
 
-| | On the PW4 | With mocks only |
+| | On the PW4 | On a PC, or with mocks |
 | --- | --- | --- |
 | Sound through Bluetooth headphones | heard by a person: test tones through the same player, started by hand | |
 | Microphone of a headset | recorded with an earlier version of this code: speech from a loudspeaker, over CVSD | |
 | Join, stay in and leave a real voice channel | yes, up to 25 minutes, listening, with nobody else there | |
 | Recover from a lost network | yes, 20 s without packets and 20 s without Wi-Fi in a real call | |
-| Hear another person in a real call | **not yet** | complete path, fake server |
-| Be heard in a real call | **not yet** | complete path, fake server |
-| End-to-end encryption with other people | **not yet** | real MLS keys and commits, up to four members, also run on the PW4 |
+| Hear another person in a real call | **not yet** | yes: discord.js speaks, through a server made for the tests |
+| Be heard in a real call | **not yet** | yes: discord.js hears it, in the same way |
+| End-to-end encryption with other people | **not yet** in a real call; a group of four Discodles, yes | yes, with discord.js in groups of two and three |
 | Headphones lost and found during a call | **not yet** | yes |
 
 ## Using it
@@ -156,7 +156,7 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 
 **On the PW4, without Discord:** test tones over A2DP, heard by a person. Takeover, hands-free set-up, packets in both directions over CVSD and mSBC, and the return of the firmware's Bluetooth, several times and after `kill -9`. A loudspeaker near the headset was recorded, and the loudness over time matched what was played. The tests of `internal/voice`, `internal/audio` and `internal/call`, including a group of four with real MLS messages against a local server.
 
-**With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
+**With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `TestInterop` puts Discodle and [discord.js](https://discord.js.org/docs/packages/voice/0.19.0) into the same call on that server. The two share no code; discord.js uses OpenMLS in Rust for DAVE. With `@discordjs/voice` 0.19.2 and `@snazzah/davey` 0.1.12 every frame arrived unchanged in both directions, with either one first in the channel, with either one changing the group, while a third member came and went, after a lost gateway, with both transport encryptions, and without DAVE as on a stage. It runs only if Node and the package are there; the test says how. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
 
 **Not checked:** everything marked in the table at the top, other Kindles, other headsets, and battery use. The sound was tried with the parts below `audio.Device`; the devices as they are now have only run without headphones.
 

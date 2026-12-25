@@ -36,7 +36,8 @@ type server struct {
 	channel string
 	version int // of DAVE
 	modes   []string
-	noUDP   bool // swallow every packet, as some firewalls do
+	noUDP   bool   // swallow every packet, as some firewalls do
+	slow    string // the user whose commits always come too late
 
 	mu      sync.Mutex
 	clients map[string]*client
@@ -235,7 +236,7 @@ func (s *server) text(c *client, ws *websocket.Conn, b []byte) *client {
 		}
 		s.json(c, opDescription, map[string]any{"mode": c.mode, "secret_key": numbers, "audio_codec": "opus",
 			"dave_protocol_version": s.version, "media_session_id": "x"}, false)
-		var others []string
+		others := []string{} // An empty list, not null.
 		for _, o := range s.clients {
 			if o != c && o.key != nil {
 				others = append(others, o.user)
@@ -364,7 +365,7 @@ func (s *server) binary(c *client, op byte, b []byte) {
 			s.fail("a commit nobody can check")
 			return
 		}
-		if pub.Content.Epoch != s.epoch || len(s.proposed) == 0 {
+		if pub.Content.Epoch != s.epoch || len(s.proposed) == 0 || c.user == s.slow {
 			return // Another member was faster.
 		}
 		s.commit(c, b[:size], b[size:])
