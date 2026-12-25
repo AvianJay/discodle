@@ -110,12 +110,12 @@ func (k *keyring) meet(others bool) {
 	k.company = others
 }
 
-// state tells whether only the members can hear what is said, and whether they
-// are there, but the keys to hear them are not.
+// state tells whether only the members can hear and say something, and whether
+// they are there, but the keys to hear them are not.
 func (k *keyring) state() (private, locked bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return !k.plain && k.mouth != nil, !k.plain && k.mouth == nil && k.company
+	return !k.plain && k.mouth != nil && !time.Now().Before(k.lax), !k.plain && k.mouth == nil && k.company
 }
 
 // seal encrypts a frame of this account into dst and returns its length, or 0

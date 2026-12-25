@@ -34,7 +34,7 @@ The call ends when you leave Discodle, switch the screen off or cover the app wi
 - Headsets keep sending while they are in phone mode. While the microphone is closed, those packets are dropped as they are, without being decoded.
 - Nothing that is said, by you or by others, is written to a file or a log. Only what is about to be sent or played is in memory: less than a tenth of a second of the microphone, and usually less than half a second of each speaker.
 - Sound is never sent without end-to-end encryption in a call that has it, and sound that comes in without it is not played. If the keys are not there yet, it is dropped. By Discord's protocol the server can end this encryption for a whole call, when somebody joins who cannot do it. Then the page does not say **End-to-end encrypted** any more.
-- The page says **End-to-end encrypted** only when the group key of the call is in use. There is no comparison of verification codes, so this protects against the voice server but does not prove who the others are. Stage channels have no end-to-end encryption at Discord.
+- The page says **End-to-end encrypted** only while the group key of the call is in use and nothing without it is played. There is no comparison of verification codes, so this protects against the voice server but does not prove who the others are. Stage channels have no end-to-end encryption at Discord.
 - The voice server learns the Kindle's public address, as with any Discord client. The token of a call is sent only to hosts below `discord.media` and `discord.gg`.
 - Discodle reads the pairing that the Kindle already has. It is never changed, copied elsewhere or printed.
 

@@ -2,12 +2,14 @@ package voice
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/thomas-vilte/dave-go/mediakeys"
 )
 
@@ -219,6 +221,18 @@ func TestEncryptionGoesAndComes(t *testing.T) {
 		t.Error("the call was interrupted")
 	}
 	s.change(1)
+	for _, m := range []*member{a, b} {
+		keys := &m.dave.keyring
+		eventually(t, "new keys", func() bool { keys.mu.Lock(); defer keys.mu.Unlock(); return keys.mouth != nil })
+		// Sound without them is still accepted for a moment, so nobody
+		// should be told yet that the call is private.
+		if m.Info().Private {
+			t.Error("private too early")
+		}
+		keys.mu.Lock()
+		keys.lax = time.Now()
+		keys.mu.Unlock()
+	}
 	private(t, 1, a, b)
 	a.say(t, s, "among us", b)
 	b.say(t, s, "again", a)
@@ -408,6 +422,41 @@ func TestNeverTheSameNonce(t *testing.T) {
 	}
 }
 
+// A welcome is good for one time. If the server could use it again, this
+// account would count its frames from the start with the same key.
+func TestWelcomeTwice(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, 1)
+	a, b := s.join(t, "1001"), s.join(t, "1002")
+	private(t, 1, a, b)
+	a.say(t, s, "before", b)
+	b.say(t, s, "before", a)
+	var who *member
+	var welcome []byte
+	s.with(func() {
+		for _, m := range []*member{a, b} {
+			for _, l := range s.clients[m.user].log {
+				if l.kind == websocket.BinaryMessage && l.data[2] == opWelcome {
+					who, welcome = m, bytes.Clone(l.data[3:])
+				}
+			}
+		}
+	})
+	if who == nil {
+		t.Fatal("nobody was welcomed")
+	}
+	silent := make(chan bool, 1)
+	who.dave.do(func() {
+		who.dave.take(opWelcome, notice{}, welcome)
+		who.dave.take(opExecuteTransition, notice{Transition: binary.BigEndian.Uint16(welcome)}, nil)
+		silent <- who.dave.seal(make([]byte, 100), []byte("once more")) == 0
+	})
+	if !<-silent {
+		t.Error("speaks with keys that were used before")
+	}
+	private(t, 2, a, b) // It is let in again, with new ones.
+}
+
 func TestJunkFromTheServer(t *testing.T) {
 	s := newServer(t, 1)
 	m := newMouthpiece(t)
@@ -434,6 +483,7 @@ func TestJunkFromTheServer(t *testing.T) {
 	}
 	m.choose(1)
 	m.take(opPrepareTransition, notice{Transition: 0, Version: 1}, nil)
+	m.lax = time.Time{} // The junk had announced the end of the encryption.
 	if private, _ := m.state(); !private {
 		t.Error("it did not recover")
 	}
@@ -506,12 +556,19 @@ func TestKeysComeAndGo(t *testing.T) {
 	third := ages(t, 3, both...)
 	hears.learn(third)
 	hears.begin(third, "2")
-	if hear(clear) != string(clear) {
-		t.Error("what was on its way is lost")
+	if private, locked := hears.state(); hear(clear) != string(clear) || private || locked {
+		t.Error("what was on its way is lost, or passes for private")
 	}
 	hears.lax = time.Now().Add(-time.Second)
 	if hear(clear) != "" || hear(silence) != string(silence) {
 		t.Error("readable frames are heard forever, or silence never")
+	}
+	if private, _ := hears.state(); !private {
+		t.Error("not private although nobody else can say anything")
+	}
+	hears.relax()
+	if private, _ := hears.state(); hear(clear) != string(clear) || private {
+		t.Error("private although the end of the encryption was announced")
 	}
 }
 
