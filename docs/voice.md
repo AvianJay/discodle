@@ -10,8 +10,8 @@ Discodle can join a Discord voice channel by itself and play it through Bluetoot
 | Microphone of a headset | recorded with an earlier version of this code: speech from a loudspeaker, over CVSD | |
 | Join, stay in and leave a real voice channel | yes, up to 25 minutes alone and 14 minutes with others, listening | |
 | Recover from a lost network | yes, 20 s without packets and 20 s without Wi-Fi in a real call | |
-| Receive other people in a real call | yes: their voices arrive, are decrypted and decoded, for 14 minutes without a loss. **Nobody has listened to that yet**; only the loudness was measured, without headphones | yes: discord.js speaks, through a server made for the tests |
-| Be heard in a real call | **not yet** | yes: discord.js hears it, in the same way |
+| Receive other people in a real call | yes: their voices arrive, are decrypted and decoded, for 14 minutes without a loss. The owner has also listened to them, through the headset, in a call with the microphone | yes: discord.js speaks, through a server made for the tests |
+| Be heard in a real call | yes: the owner reports a normal conversation, through a Bluetooth headset. One call; not measured | yes: discord.js hears it, in the same way |
 | End-to-end encryption with other people | yes, with the apps that others use in a real call, while people came and went | yes, with discord.js in groups of two to four |
 | Headphones lost and found during a call | **not yet** | yes |
 
@@ -62,7 +62,7 @@ LIPC, the firmware's message bus, has what is needed to steer it. `com.lab126.bt
 
 The firmware cannot record from a headset, so for a call with a microphone Discodle takes the chip over. This is the only intrusive part of the feature. It happens after a tap on **Use microphone** and ends with the call:
 
-1. `BTenable 0:2` switches the firmware's stack off, like the switch in Quick Settings.
+1. `BTenable 0:2` switches the firmware's stack off, like the switch in Quick Settings. Discodle waits until its daemon, `btd`, has ended.
 2. The chip is powered and loaded with the firmware's own patch file, and handed to the Bluetooth stack in the kernel.
 3. The existing pairing is given to the kernel for this session. The headset sees the Kindle it knows.
 4. A service discovery finds the hands-free channel. Discodle plays the phone's part of the Hands-Free Profile and presents the voice channel as a call. mSBC (16 kHz) is preferred, CVSD (8 kHz) is the fallback. The older Headset Profile is tried where there is nothing else.
@@ -71,7 +71,15 @@ The firmware cannot record from a headset, so for a call with a microphone Disco
 
 Nothing is installed or replaced and no file of the system is edited. `btfd` itself remembers its switch in a small state file, which holds the same content afterwards. If Discodle dies in between, a small shell process that waits on a pipe runs step 6. That was tried with `kill -9`: the firmware's Bluetooth was back within six seconds. Discodle refuses to take over while VoiceView uses Bluetooth, and says so.
 
+The wait in step 1 matters. On its way out, `btd` takes the power from the chip, asks for the slow clock of the serial port, and only then ends. An earlier version took the first of these for the end. Once it asked for the fast clock two milliseconds before `btd` asked for the slow one. With the slow clock, the kernel returns from an interrupt of that port without looking at its cause, so the interrupt never ends. The Kindle stood still until its watchdog restarted it. Measured six times with nothing but the firmware's own switch, the old rule called the chip free 65 to 124 ms after its power was gone, in the middle of `btd`'s change of the clock, and the new rule after 444 to 586 ms. If a Kindle restarts for whatever reason while Discodle has the chip, its Bluetooth stays off until it is switched on in Quick Settings, because `btfd` remembers its switch.
+
 Two things were needed for a clean stream. The deepest idle state of the processor takes 700 µs to leave, but the serial port can hold only 160 µs of data. Discodle therefore keeps `/dev/cpu_dma_latency` open at 50 µs while the chip is taken over. And the thread that moves the sound gets a higher priority, because there is only one processor.
+
+### Speed
+
+The Kindle slows its processor down to 396 MHz whenever there is some idle time, and its memory to a small part of its own speed along with it. A call needs little of the processor at full speed, but more than all of it there. Then everything stands still for seconds, the Wi-Fi with it, until the governor gets a turn. The firmware prevents that for its own player: as long as headphones are connected, `btd` sets the governor to `performance`. It sets it back to `ondemand` when it gives up the chip.
+
+So Discodle asks for full speed once a second during a call, with a switch that Amazon has added to the governor: a number of seconds written to `/sys/devices/system/cpu/cpufreq/ondemand/override`. It ends by itself, so nothing has to be put back. In the owner's first real call with a microphone, without this, the Kindle stood still again and again for 3 to 25 seconds, and lost its Wi-Fi over it.
 
 ### Sleep
 
@@ -87,7 +95,7 @@ Two things were needed for a clean stream. The deepest idle state of the process
 | Kindle's own player and mixer while sound plays | about 16 % |
 | Three voices at once, decoded and mixed, for A2DP / for a headset | 13 % / 9 % |
 | Microphone: gate, level control and Opus | 6 % |
-| Microphone delivers after a tap | 2.8–6.6 s |
+| Microphone delivers after a tap | 2.8–6.6 s; 12–17 s if the headset was playing until then, since it does not answer a call right after that |
 | CVSD both ways | 267 packets a second each way, longest gap 10–32 ms |
 | mSBC both ways | 133 packets a second each way, longest gap 15 ms |
 | New keys on entering a group of 2 / 10 / 25 people (MLS) | 53 / 140 / 294 ms |
@@ -141,7 +149,8 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 
 ## Limits and open questions
 
-- Nobody has listened to a real call through headphones yet, and Discodle has not been heard in one. See the table at the top.
+- That a real conversation works rests on what the owner reports of one call. Its delay and sound quality were not measured.
+- Once the whole Kindle stopped reacting, about 40 seconds into a call with others, with the microphone off and without headphones. Only holding the power button helped. This was before Discodle asked for full speed (see [Speed](#speed)). It has not been seen since, but its cause was not found.
 - One device, one firmware and one headset. The takeover needs a Broadcom chip on a serial port and the kernel's Bluetooth stack; other models may only be able to listen, or neither.
 - Changing between listening and the microphone interrupts the sound for some seconds. The Kindle's status bar shows Bluetooth as off while the microphone is in use.
 - Bluetooth and Wi-Fi share one antenna and one band. How well they get along during a call with a microphone is unknown. In one of six CVSD recordings the headset delivered less than half of its packets, for a reason that was not found.
@@ -167,9 +176,15 @@ In a voice channel where others were talking. No headphones were connected and n
 
 **On the PW4, without Discord:** test tones over A2DP, heard by a person. Takeover, hands-free set-up, packets in both directions over CVSD and mSBC, and the return of the firmware's Bluetooth, several times and after `kill -9`. A loudspeaker near the headset was recorded, and the loudness over time matched what was played. The tests of `internal/voice`, `internal/audio` and `internal/call`, including groups of up to four with real MLS messages against a local server.
 
+**On the PW4, against a simulated Discord** on a PC in the same network. The app signed in to it by itself, five members talked, and a headset was connected. The tools for that are not in the repository.
+
+- Without the request for [full speed](#speed), the Kindle stood still for 45 of the 74 seconds in which the microphone was open, 7 seconds at the longest, and one in five packets from the headset was missing. That was without any voices to decode. With it, and with five people talking, there was no standstill in 195 seconds, 68 % of the processor was idle, and 0.2 % of the packets were missing.
+- The microphone was switched on ten times in a row, and given up once in the middle by closing the app. The firmware's Bluetooth worked again every time.
+- Wi-Fi stops for one to three seconds at a time while the headset is being called. Once the connection to the voice server was lost over that, and was back after 6 seconds.
+
 **With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `TestInterop` puts Discodle and [discord.js](https://discord.js.org/docs/packages/voice/0.19.0) into the same call on that server. The two share no code; discord.js uses OpenMLS in Rust for DAVE. With `@discordjs/voice` 0.19.2 and `@snazzah/davey` 0.1.12 every frame arrived unchanged in both directions, with either one first in the channel, with either one changing the group, with two let in at once, while a third member came and went, after a lost gateway, with both transport encryptions, and without DAVE as on a stage. It runs only if Node and the package are there; the test says how. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
 
-**Not checked:** everything marked in the table at the top, other Kindles, other headsets, and battery use. The sound was tried with the parts below `audio.Device`; the devices as they are now have only run without headphones.
+**Not checked:** headphones that are lost and found during a call, Bluetooth switched on in Quick Settings while Discodle has the chip, other Kindles, other headsets, and battery use.
 
 ## References
 

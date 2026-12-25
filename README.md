@@ -19,11 +19,11 @@ Standalone unofficial Discord client for the jailbroken **Kindle Paperwhite 10th
 Discodle can join a **voice channel** and play it through Bluetooth headphones, and use the **microphone** of a headset on a Kindle whose Bluetooth chip allows it. It does this alone, without a phone or a server, and with Discord's end-to-end encryption.
 
 - Connect the headphones in the Kindle's Bluetooth settings first. Then open a server and tap a channel with a loudspeaker.
-- **Join and listen** starts without the microphone. **Use microphone** takes three to seven seconds, because Discodle has to connect the headset itself for that, and the firmware's Bluetooth is off meanwhile.
+- **Join and listen** starts without the microphone. **Use microphone** takes up to 17 seconds, because Discodle has to connect the headset itself for that. The Kindle shows its Bluetooth as off until the call ends; leave it like that.
 - **Mute**, **Deafen**, volume, voice detection or a button to hold, and a bar with the call while you read a text channel.
 - Leaving or covering Discodle ends the call and closes the microphone. Nothing that is said is stored.
 
-**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. In a real call the voices of others arrive there, are decrypted and decoded, but nobody has listened to them through headphones yet. Being heard in a real call has **not** been confirmed. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
+**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. Its owner has had a normal conversation with it, through a Bluetooth headset and its microphone. This was one call with one headset; its delay and sound quality were not measured. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
 
 ## Install
 

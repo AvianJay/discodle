@@ -46,13 +46,13 @@ func borrow() *loan {
 	return &loan{
 		set: stockBluetooth,
 		running: func() bool {
-			_, running := findHardware()
-			return running
+			_, service := findHardware("/proc")
+			return service.running()
 		},
 		free: func() bool {
-			_, running := findHardware()
+			_, service := findHardware("/proc")
 			power, err := os.ReadFile(btEnable)
-			return !running && err == nil && strings.TrimSpace(string(power)) == "0"
+			return !service.running() && err == nil && strings.TrimSpace(string(power)) == "0"
 		},
 		ready: func() bool {
 			state, _ := lipc(patience, getProp, btfd, "BTstate")
@@ -110,8 +110,8 @@ var (
 
 // begin takes the chip over. On an error everything is already undone.
 func (t *takeover) begin(ctx context.Context) (err error) {
-	hw, running := findHardware()
-	if !running || hw.port == "" || hw.patch == "" || hw.state == "" {
+	hw, service := findHardware("/proc")
+	if !service.daemon || !service.server || hw.port == "" || hw.patch == "" || hw.state == "" {
 		return errors.New("audio: Bluetooth is off, or not a Broadcom chip")
 	}
 	// 2 means that nothing but ordinary audio uses Bluetooth. The screen
