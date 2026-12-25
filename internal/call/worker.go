@@ -26,7 +26,7 @@ type worker struct {
 	deadline time.Time // for an answer
 	again    time.Time // when to join once more
 	tries    int
-	up       time.Time // when the link was connected
+	up       time.Time // when the link first worked
 
 	shownMute, shownDeaf bool // to the others
 	shown                time.Time
@@ -255,10 +255,12 @@ func (w *worker) tick() {
 		info := l.Info()
 		up := info.State == voice.Connected
 		l.up.Store(up)
-		if up && w.up.IsZero() {
-			w.up = now
-		} else if up && now.Sub(w.up) > steady {
-			w.tries = 0
+		if up && !info.Locked {
+			if w.up.IsZero() {
+				w.up = now
+			} else if now.Sub(w.up) > steady {
+				w.tries = 0
+			}
 		}
 		w.mu.Lock()
 		talker := w.talker
@@ -276,7 +278,7 @@ func (w *worker) tick() {
 			case info.State == voice.Interrupted:
 				s.Phase, s.Detail = Interrupted, info.Detail
 			}
-			s.Private, s.Talking, s.Speaking = info.Private, talking, speaking
+			s.Private, s.Locked, s.Talking, s.Speaking = info.Private, info.Locked, talking, speaking
 			// Small changes are not worth a word.
 			if d := info.Ping - s.Ping; s.Ping == 0 || d > s.Ping/2 || -d > s.Ping/3 {
 				s.Ping = info.Ping

@@ -326,7 +326,7 @@ func (a *App) voiceKeys() (state, people string) {
 		for _, p := range a.peopleIn(v.atServer.ID, v.at.ID) {
 			fmt.Fprint(&b, p.User.ID, p.User.Display(), p.Silent(), p.Deafened(), a.calling(v.at.ID) && a.speaks(p.User.ID, now), " ")
 		}
-		people = fmt.Sprint(b.String(), s.Private, s.Ping)
+		people = fmt.Sprint(b.String(), s.Private, s.Locked, s.Ping)
 	case "channels":
 		var b strings.Builder
 		if guild := a.voiceGuild(); guild != "" && !a.searching {
@@ -456,7 +456,7 @@ func (a *App) connectionLine() string {
 	switch {
 	case s.Private:
 		line += "  ·  " + tr("End-to-end encrypted")
-	case !a.voice.room.Stage && len(a.peopleIn(a.voice.server.ID, a.voice.room.ID)) > 1:
+	case s.Locked:
 		line += "  ·  " + tr("Setting up encryption…")
 	}
 	return line

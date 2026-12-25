@@ -51,7 +51,7 @@ type circle struct {
 
 	group    []byte // nil without one
 	settled  bool   // the server knows it; else this account is on its own
-	alone    bool   // and it speaks with the keys of that
+	alone    bool   // and speaks with the keys of that
 	number   uint64 // of the epoch
 	seats    map[uint32]string
 	proposed map[string]change // in this epoch, by reference
@@ -99,6 +99,8 @@ const (
 	mostRescues = 2                // before joining the channel again
 	yieldTime   = 800 * time.Millisecond
 
+	mostProposal = 1 << 14 // bytes; a user to let in takes a few hundred
+
 	suite = ciphersuite.MLS128DHKEMP256
 )
 
@@ -126,6 +128,8 @@ func (c *circle) run(ctx context.Context, changed func()) {
 		var wake <-chan time.Time
 		if !c.waiting() {
 			c.rescueAt = time.Time{}
+		} else if c.rescueAt.IsZero() {
+			c.rescueAt = time.Now().Add(patience)
 		}
 		at := c.commitAt
 		if at.IsZero() || !c.rescueAt.IsZero() && c.rescueAt.Before(at) {
@@ -134,7 +138,7 @@ func (c *circle) run(ctx context.Context, changed func()) {
 		if !at.IsZero() {
 			wake = time.After(time.Until(at))
 		}
-		ready, private, _ := c.state()
+		private, locked := c.state()
 		select {
 		case <-ctx.Done():
 			return
@@ -143,16 +147,16 @@ func (c *circle) run(ctx context.Context, changed func()) {
 		case <-wake:
 			c.guard(c.overdue)
 		}
-		if r, p, _ := c.state(); r != ready || p != private {
+		if p, l := c.state(); p != private || l != locked {
 			changed()
 		}
 	}
 }
 
-// waiting is true while the server has to act: let this account in, choose a
-// commit, or begin an epoch.
+// waiting is true while the server has to act: let this account in with the
+// others, choose a commit, or begin an epoch.
 func (c *circle) waiting() bool {
-	return c.pack != nil && (!c.settled && !c.alone || c.own != nil && len(c.proposed) > 0 || len(c.next) > 0)
+	return c.pack != nil && (!c.settled && len(c.present) > 1 || c.own != nil && len(c.proposed) > 0 || len(c.next) > 0)
 }
 
 // guard keeps the app alive if what another member sent makes the library
@@ -175,18 +179,18 @@ func (c *circle) take(op int, n notice, b []byte) {
 		for _, u := range n.Users {
 			c.present[u] = true
 		}
-		return
+		c.meet(len(c.present) > 1)
 	case opClientDisconnect:
 		if n.User != c.self {
 			delete(c.present, n.User)
 		}
-		return
+		c.meet(len(c.present) > 1)
 	case opPrepareTransition:
 		c.prepare(n.Transition, n.Version)
 	case opExecuteTransition:
 		c.execute(n.Transition)
 	case opPrepareEpoch:
-		if n.Epoch == 1 {
+		if n.Epoch == 1 && n.Version > 0 {
 			c.start()
 		}
 	case opExternalSender:
@@ -428,7 +432,7 @@ func (c *circle) follow(id uint16, b []byte) {
 	case !c.settled:
 		return // It is about the others. This account gets a welcome.
 	default:
-		if err = c.sound(b); err == nil {
+		if err = honest(b); err == nil {
 			err = c.client.ProcessCommit(always, c.group, b)
 		}
 	}
@@ -440,9 +444,9 @@ func (c *circle) follow(id uint16, b []byte) {
 	}
 }
 
-// sound checks that a commit only refers to proposals, instead of bringing any
+// honest checks that a commit only refers to proposals, instead of bringing any
 // that the server did not make.
-func (c *circle) sound(b []byte) error {
+func honest(b []byte) error {
 	m, err := framing.UnmarshalMLSMessage(b)
 	if err != nil {
 		return err
@@ -641,8 +645,9 @@ func (c *circle) overdue() {
 func (c *circle) flag(id uint16, err error) {
 	c.trouble("not in the group", err)
 	c.hush()
-	c.rescueAt = time.Time{}
 	if c.rescues++; c.rescues > mostRescues {
+		c.drop()
+		c.pack = nil
 		c.fail(ErrStale)
 		return
 	}
@@ -715,8 +720,9 @@ func split(b []byte) (messages [][]byte) {
 	for len(b) > 0 {
 		end := len(b) // Most lists have only one.
 		if !whole(b) {
-			for end = len(next); end < len(b); end++ {
-				if bytes.HasPrefix(b[end:], next) && whole(b[:end]) {
+			for i := len(next); i < min(len(b), mostProposal); i++ {
+				if bytes.HasPrefix(b[i:], next) && whole(b[:i]) {
+					end = i
 					break
 				}
 			}

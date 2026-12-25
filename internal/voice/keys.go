@@ -19,13 +19,13 @@ const keepKeys = 10 * time.Second // of a past epoch, for sound that is still on
 // keyring has the keys of everybody for the time between two changes of the
 // group, and for the times right before and after that.
 type keyring struct {
-	mu     sync.Mutex
-	epochs []*epoch  // the newest first
-	mouth  *mouth    // nil while nobody could decrypt what this account says
-	speaks uint64    // the number of the epoch that it speaks in
-	plain  bool      // there is no encryption between the members
-	lax    time.Time // until then sound without it is accepted as well
-	begun  bool      // the call has worked before
+	mu      sync.Mutex
+	epochs  []*epoch  // the newest first
+	mouth   *mouth    // nil while nobody could decrypt what this account says
+	speaks  uint64    // the number of the epoch that it speaks in
+	plain   bool      // there is no encryption between the members
+	lax     time.Time // until then sound without it is accepted as well
+	company bool      // somebody else is in the channel
 }
 
 // epoch is the time between two changes of the group.
@@ -66,7 +66,7 @@ func (k *keyring) begin(e *epoch, self string) {
 	if k.plain {
 		k.plain, k.lax = false, time.Now().Add(keepKeys)
 	}
-	k.mouth, k.speaks, k.begun = &mouth{ratchet: e.voices[self].ratchet}, e.number, true
+	k.mouth, k.speaks = &mouth{ratchet: e.voices[self].ratchet}, e.number
 }
 
 // expose is for a call without encryption between its members, and for one that
@@ -75,7 +75,7 @@ func (k *keyring) expose() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.retire(nil)
-	k.plain, k.mouth, k.begun = true, nil, true
+	k.plain, k.mouth = true, nil
 }
 
 // retire lets every epoch before this one end soon.
@@ -103,12 +103,19 @@ func (k *keyring) hush() {
 	k.mouth = nil
 }
 
-// state tells whether sound can flow, whether only the members can hear it, and
-// whether it has flowed before.
-func (k *keyring) state() (ready, private, begun bool) {
+// meet notes whether anybody is there who could be heard.
+func (k *keyring) meet(others bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.plain || k.mouth != nil, !k.plain && k.mouth != nil, k.begun
+	k.company = others
+}
+
+// state tells whether only the members can hear what is said, and whether they
+// are there, but the keys to hear them are not.
+func (k *keyring) state() (private, locked bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return !k.plain && k.mouth != nil, !k.plain && k.mouth == nil && k.company
 }
 
 // seal encrypts a frame of this account into dst and returns its length, or 0

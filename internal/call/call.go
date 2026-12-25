@@ -91,6 +91,7 @@ type Status struct {
 	Talking    bool     // this account is being heard
 	Speaking   []string // the others who are
 	Private    bool     // encrypted from end to end
+	Locked     bool     // others are there, but not yet the keys to hear them
 	Ping       time.Duration
 	Detail     string // the last technical trouble, for a report
 }

@@ -562,6 +562,34 @@ func TestCallComesBack(t *testing.T) {
 	}
 }
 
+// A connection counts as repaired once it has worked for a while, which it
+// does not as long as the others cannot be heard.
+func TestCallCountsWhatWorks(t *testing.T) {
+	link := &wireLink{info: voice.Info{State: voice.Connected, Locked: true}}
+	w := &worker{Call: &Call{changed: make(chan struct{}, 1)}, tries: 3}
+	w.link.Store(&linkBox{Link: link})
+	w.tick()
+	if st := w.Status(); !w.up.IsZero() || !st.Locked || st.Phase != Connected {
+		t.Errorf("without keys: up since %v, %+v", w.up, st)
+	}
+	link.info.Locked, link.info.Private = false, true
+	w.tick()
+	if st := w.Status(); w.up.IsZero() || w.tries != 3 || st.Locked || !st.Private {
+		t.Errorf("with keys: up since %v, %d tries, %+v", w.up, w.tries, st)
+	}
+	w.up = w.up.Add(-2 * steady)
+	link.info.Locked = true
+	w.tick()
+	if w.tries != 3 {
+		t.Error("forgets the failures of a call that does not work")
+	}
+	link.info.Locked = false
+	w.tick()
+	if w.tries != 0 {
+		t.Error("remembers the failures of a call that works")
+	}
+}
+
 func TestCallFollowsTheServer(t *testing.T) {
 	t.Parallel()
 	s := newScene(t, nil)

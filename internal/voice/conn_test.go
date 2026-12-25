@@ -17,7 +17,7 @@ type member struct {
 	user string
 }
 
-// join waits until the others can be heard.
+// join waits until the server is there. The keys come later.
 func (s *server) join(t testing.TB, user string) *member {
 	t.Helper()
 	m := s.enter(t, user)
@@ -80,7 +80,6 @@ func TestCallIsPrivate(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, 1)
 	a := s.join(t, "1001")
-	private(t, 0, a) // alone
 	b := s.join(t, "1002")
 	private(t, 1, a, b)
 	a.say(t, s, "hello from the first", b)

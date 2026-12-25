@@ -42,7 +42,7 @@ type State int
 const (
 	Connecting  State = iota
 	Connected         // sound can flow
-	Interrupted       // it cannot for the moment, but this will pass
+	Interrupted       // the gateway is gone, and is being called again
 	Ended             // see Err
 )
 
@@ -79,6 +79,8 @@ type Info struct {
 	// Private is true while the sound is encrypted from end to end. Stage
 	// channels have only the encryption between app and server.
 	Private bool
+	// Locked is true while there are others whose keys are missing.
+	Locked bool
 	// Detail names what went wrong last, in a few technical words.
 	Detail string
 }
@@ -179,17 +181,11 @@ func (c *Conn) Err() error {
 }
 
 func (c *Conn) Info() Info {
-	ready, private, begun := c.dave.state()
+	private, locked := c.dave.state()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	i := c.info
-	i.Private = private
-	if i.State == Connected && !ready {
-		// The server is there, but the others have not let this account in.
-		if i.State = Connecting; begun {
-			i.State = Interrupted
-		}
-	}
+	i.Private, i.Locked = private, locked
 	return i
 }
 
@@ -247,10 +243,7 @@ func (c *Conn) run(ctx context.Context) {
 			end = err
 			break
 		}
-		c.mu.Lock()
-		connected := c.info.State == Connected
-		c.mu.Unlock()
-		if connected {
+		if c.Info().State == Connected {
 			lost, tries = time.Now(), 0
 			c.state(Interrupted)
 		}

@@ -45,6 +45,8 @@ type server struct {
 	ghost   string // the user whom nobody is told about
 	gather  bool   // keep proposals, to send them all in one message
 	linger  bool   // do not begin a new epoch before told to
+	instant bool   // begin the first epoch of a group without waiting for anybody
+	reset   bool   // the last member is asked for a new key package
 
 	mu      sync.Mutex
 	clients map[string]*client
@@ -414,7 +416,9 @@ func (s *server) binary(c *client, op byte, b []byte) {
 			// It has a group of its own now and may commit as well.
 			s.raw(c, opProposals, append([]byte{0}, vector(old)...))
 		}
-		if len(s.clients) == 1 {
+		if s.reset {
+			// Whoever comes first is told nothing of the kind.
+			s.reset = false
 			s.json(c, opPrepareTransition, map[string]any{"transition_id": 0, "protocol_version": s.version}, true)
 		}
 	case opCommitWelcome:
@@ -495,25 +499,29 @@ func (s *server) commit(by *client, commit, welcome []byte) {
 		delete(s.pending, u)
 	}
 	s.epoch++
-	s.transition++
-	s.transitions = append(s.transitions, s.transition)
 	s.proposed = nil
+	id := uint16(0)
+	if s.epoch > 1 || !s.instant {
+		s.transition++
+		id = s.transition
+		s.transitions = append(s.transitions, id)
+	}
 	for _, u := range members {
 		if s.leaf(u) >= 0 && !slices.Contains(added, u) {
-			s.announce(u, opAnnounceCommit, commit)
+			s.announce(u, opAnnounceCommit, id, commit)
 		}
 	}
 	for _, u := range added {
-		s.announce(u, opWelcome, welcome)
+		s.announce(u, opWelcome, id, welcome)
 	}
 }
 
-func (s *server) announce(user string, op byte, body []byte) {
+func (s *server) announce(user string, op byte, id uint16, body []byte) {
 	c := s.clients[user]
 	if c == nil {
 		return
 	}
-	b := append(binary.BigEndian.AppendUint16(nil, s.transition), body...)
+	b := append(binary.BigEndian.AppendUint16(nil, id), body...)
 	if user == s.spoil {
 		b[len(b)-1]++
 		s.spoil = ""
@@ -573,7 +581,7 @@ func (s *server) leave(user string) {
 	if i := s.leaf(user); i >= 0 {
 		if len(s.clients) == 1 {
 			// The last one starts a new group.
-			s.epoch, s.leaves, s.proposed = 0, nil, nil
+			s.epoch, s.leaves, s.proposed, s.reset = 0, nil, nil, true
 			for _, o := range s.clients {
 				s.json(o, opPrepareEpoch, map[string]any{"epoch": 1, "protocol_version": s.version}, true)
 			}

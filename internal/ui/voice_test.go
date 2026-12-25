@@ -218,6 +218,19 @@ func TestVoiceCall(t *testing.T) {
 	if !a.OnCall() || !shows(a, tr("Connected")) {
 		t.Error("a new state was not drawn")
 	}
+	if shows(a, tr("Setting up encryption…")) || shows(a, tr("End-to-end encrypted")) {
+		t.Error("says something about the encryption of a call with nobody to hear")
+	}
+	l.status.Locked = true
+	a.OnCall()
+	if !shows(a, tr("Setting up encryption…")) {
+		t.Error("does not say why nobody can be heard")
+	}
+	l.status.Locked, l.status.Private = false, true
+	a.OnCall()
+	if shows(a, tr("Setting up encryption…")) || !shows(a, tr("End-to-end encrypted")) {
+		t.Error("does not say that the call is encrypted")
+	}
 	l.status.Speaking = []string{"2"}
 	if a.OnCall() {
 		t.Error("a voice was drawn at once")

@@ -75,8 +75,8 @@ func TestChangesOverlap(t *testing.T) {
 	d := s.enter(t, "1004")
 	eventually(t, "the fourth is let in", s.is(func() bool { return s.epoch == 3 && s.ready["1004"] == 3 && s.ready["1001"] == 3 }))
 	a.say(t, s, "with the old keys", b)
-	if a.epoch() != 1 || c.Info().State != Connecting {
-		t.Errorf("speaks in epoch %d, the third is in state %d", a.epoch(), c.Info().State)
+	if a.epoch() != 1 || !c.Info().Locked || c.Info().Private {
+		t.Errorf("speaks in epoch %d, the third: %+v", a.epoch(), c.Info())
 	}
 	s.with(func() { s.linger = false; s.execute() })
 	private(t, 3, a, b, c, d)
@@ -306,9 +306,42 @@ func (m *mouthpiece) count(op int) (n int) {
 	return n
 }
 
+// Whoever comes first has nobody to agree on keys with, and nothing is wrong
+// with that.
+func TestFirstInTheChannel(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, 1)
+	a := s.join(t, "1001")
+	eventually(t, "a key package", s.is(func() bool { return len(s.pending) == 1 }))
+	a.Send([]byte("\xf8is anybody here"))
+	time.Sleep(50 * time.Millisecond)
+	waits := make(chan bool, 1)
+	a.dave.do(func() { waits <- a.dave.waiting() })
+	if i := a.Info(); i.Private || i.Locked || i.State != Connected || <-waits {
+		t.Errorf("%+v", i)
+	}
+	s.with(func() {
+		if len(s.relayed) > 0 {
+			t.Error("spoke without a key")
+		}
+		s.instant = true
+	})
+	b := s.join(t, "1002")
+	private(t, 1, a, b)
+	a.say(t, s, "there you are", b)
+	b.Close()
+	s.leave("1002")
+	eventually(t, "a new group", func() bool { return a.Info().Private && a.epoch() == 0 })
+	s.fine(t)
+}
+
 func TestNobodyAnswers(t *testing.T) {
 	m := newMouthpiece(t)
 	m.choose(1)
+	if m.waiting() {
+		t.Error("waits for others who are not there")
+	}
+	m.take(opClientsConnect, notice{Users: []string{"1002"}}, nil)
 	for i := range mostRescues {
 		if m.failed != nil || m.count(opInvalidCommit) != i || m.count(opKeyPackage) != i+1 || !m.waiting() || m.rescueAt.IsZero() {
 			t.Fatalf("%d: %v, %v", i, m.said, m.failed)
@@ -318,7 +351,7 @@ func TestNobodyAnswers(t *testing.T) {
 	}
 	m.rescueAt = time.Now().Add(-time.Second)
 	m.overdue()
-	if !errors.Is(m.failed, ErrStale) || m.count(opInvalidCommit) != mostRescues {
+	if !errors.Is(m.failed, ErrStale) || m.count(opInvalidCommit) != mostRescues || m.waiting() {
 		t.Errorf("%v, %v", m.said, m.failed)
 	}
 }
@@ -401,7 +434,7 @@ func TestJunkFromTheServer(t *testing.T) {
 	}
 	m.choose(1)
 	m.take(opPrepareTransition, notice{Transition: 0, Version: 1}, nil)
-	if ready, private, _ := m.state(); !ready || !private {
+	if private, _ := m.state(); !private {
 		t.Error("it did not recover")
 	}
 }
