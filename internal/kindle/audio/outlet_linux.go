@@ -185,9 +185,9 @@ func (o *Outlet) connected(ctx context.Context, search bool) error {
 }
 
 // Awake keeps the Kindle from falling asleep by itself during a call, the way
-// a finger on the screen does. It changes no setting, so nothing has to be put
-// back, and the power button still ends the call. (preventScreenSaver, the
-// usual way, takes the power button away as well.)
+// a finger on the screen does, and at full speed. It changes no setting, so
+// nothing has to be put back, and the power button still ends the call.
+// (preventScreenSaver, the usual way, takes the power button away as well.)
 func (o *Outlet) Awake(on bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -202,6 +202,7 @@ func (o *Outlet) Awake(on bool) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	o.sleep = cancel
+	go hurryUp(ctx, boost, boostEvery)
 	go func() {
 		pace := 2 * time.Minute
 		if v, err := lipc(patience, getProp, powerd, "screenSaverTimeout"); err == nil {
