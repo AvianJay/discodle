@@ -8,11 +8,11 @@ Discodle can join a Discord voice channel by itself and play it through Bluetoot
 | --- | --- | --- |
 | Sound through Bluetooth headphones | heard by a person: test tones through the same player, started by hand | |
 | Microphone of a headset | recorded with an earlier version of this code: speech from a loudspeaker, over CVSD | |
-| Join, stay in and leave a real voice channel | yes, up to 25 minutes, listening, with nobody else there | |
+| Join, stay in and leave a real voice channel | yes, up to 25 minutes alone and 14 minutes with others, listening | |
 | Recover from a lost network | yes, 20 s without packets and 20 s without Wi-Fi in a real call | |
-| Hear another person in a real call | **not yet** | yes: discord.js speaks, through a server made for the tests |
+| Receive other people in a real call | yes: their voices arrive, are decrypted and decoded, for 14 minutes without a loss. **Nobody has listened to that yet**; only the loudness was measured, without headphones | yes: discord.js speaks, through a server made for the tests |
 | Be heard in a real call | **not yet** | yes: discord.js hears it, in the same way |
-| End-to-end encryption with other people | **not yet** in a real call; a group of four Discodles, yes | yes, with discord.js in groups of two and three |
+| End-to-end encryption with other people | yes, with the apps that others use in a real call, while people came and went | yes, with discord.js in groups of two to four |
 | Headphones lost and found during a call | **not yet** | yes |
 
 ## Using it
@@ -33,7 +33,7 @@ The call ends when you leave Discodle, switch the screen off or cover the app wi
 - The microphone is off at the start of every call. It is closed at once by **Mute**, **Deafen**, **Leave**, exit and by anything that covers the app. What was recorded and not sent yet is thrown away at that moment.
 - Headsets keep sending while they are in phone mode. While the microphone is closed, those packets are dropped as they are, without being decoded.
 - Nothing that is said, by you or by others, is written to a file or a log. Only what is about to be sent or played is in memory: less than a tenth of a second of the microphone, and usually less than half a second of each speaker.
-- Sound is never sent without end-to-end encryption in a call that has it. If the keys are not there yet, it is dropped.
+- Sound is never sent without end-to-end encryption in a call that has it, and sound that comes in without it is not played. If the keys are not there yet, it is dropped. By Discord's protocol the server can end this encryption for a whole call, when somebody joins who cannot do it. Then the page does not say **End-to-end encrypted** any more.
 - The page says **End-to-end encrypted** only when the group key of the call is in use. There is no comparison of verification codes, so this protects against the voice server but does not prove who the others are. Stage channels have no end-to-end encryption at Discord.
 - The voice server learns the Kindle's public address, as with any Discord client. The token of a call is sent only to hosts below `discord.media` and `discord.gg`.
 - Discodle reads the pairing that the Kindle already has. It is never changed, copied elsewhere or printed.
@@ -83,17 +83,19 @@ Two things were needed for a clean stream. The deepest idle state of the process
 | --- | --- |
 | Quiet call in the app, no headphones | 2 % of the processor, 28 MB resident |
 | Quiet call of 25 minutes without the interface | 3.3 % of the processor, 13 MB resident, no interruption, longest pause of the Go runtime 9 ms |
+| Call of 14 minutes without the interface and without headphones, with somebody speaking 60 % of the time | 25 % of the processor, 14 MB resident, no packet lost or late, longest pause of the Go runtime 12 ms |
 | Kindle's own player and mixer while sound plays | about 16 % |
 | Three voices at once, decoded and mixed, for A2DP / for a headset | 13 % / 9 % |
 | Microphone: gate, level control and Opus | 6 % |
 | Microphone delivers after a tap | 2.8–6.6 s |
 | CVSD both ways | 267 packets a second each way, longest gap 10–32 ms |
 | mSBC both ways | 133 packets a second each way, longest gap 15 ms |
-| Joining a group of 2 / 10 / 25 people (MLS) | 69 / 201 / 493 ms |
+| New keys on entering a group of 2 / 10 / 25 people (MLS) | 53 / 140 / 294 ms |
+| New keys when somebody else enters it | 119 / 142 / 161 ms, while the sound goes on |
 | End-to-end encryption of a packet | 0.07 ms |
 | Way to the voice server and back, over Wi-Fi | 35–150 ms |
 
-The delay from a mouth to an ear has not been measured. Discodle itself adds 40 to 260 ms, usually 60, to put packets in order. The Kindle's player and A2DP headphones have buffers of their own; other projects report up to a second for that path. The headset path has no such buffers.
+The delay from a mouth to an ear has not been measured. Discodle itself adds 40 to 260 ms to put packets in order, and starts with 60. The Kindle's player and A2DP headphones have buffers of their own; other projects report up to a second for that path. The headset path has no such buffers.
 
 At most eight people are decoded at the same time. More would take too much of the only processor, and nobody could follow them.
 
@@ -112,20 +114,24 @@ who is where, op 4, the ticket      │      │
                       packets to send ← audio.Talker ← microphone
 ```
 
-- `internal/voice` speaks to one voice server: gateway version 8, heartbeats, resume, IP discovery, RTP, transport encryption, and DAVE through [dave-go](https://github.com/thomas-vilte/dave-go). It knows nothing about devices.
+- `internal/voice` speaks to one voice server: gateway version 8, heartbeats, resume, IP discovery, RTP, transport encryption, and DAVE. It knows nothing about devices.
 - `internal/audio` knows neither Discord nor the Kindle: a jitter buffer for every speaker, Opus through [go-opus](https://github.com/tphakala/go-opus), the mix, voice detection, push-to-talk and level control. It also defines `Device`.
 - `internal/kindle/audio` holds the two devices, the takeover of the chip, hands-free signalling and an mSBC codec. `New` returns nil where the tools are missing, and `Microphone` is false where the chip or the kernel does not fit. The app then offers less, instead of failing.
 - `internal/call` keeps a call together: it asks the main gateway for a place, connects, reopens a lost device, and falls back to listening when there is no microphone.
 - `internal/client/live_voice.go` keeps who is in which channel. Large snapshots are scanned without being held in memory.
 - `cmd/voiceprobe` tests the audio hardware without Discord. It is not in the package. Build it with `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build ./cmd/voiceprobe`; `./voiceprobe -tone 440` plays, `./voiceprobe -mic` records levels.
 
-Everything is Go and is linked into the same static ARMv7 program, which grew from 10.1 to 12.5 MB. No library has to be installed.
+Everything is Go and is linked into the same static ARMv7 program, which grew from 10.1 to 12.3 MB. No library has to be installed.
 
-**Jitter buffer.** Every speaker starts with 60 ms of delay. A packet that comes too late adds 20 ms, up to 260. A second with something always in reserve takes it back, down to 40, by cutting single periods out of the voice. Gaps up to 100 ms are filled by Opus, from the copy in the next packet where there is one.
+**Jitter buffer.** Every speaker starts with 60 ms of delay. When a voice breaks off because a packet is late, the delay grows by what had to be filled in, up to 260 ms. The least that was in reserve during the last eight seconds of speech is taken back, down to a delay of 40 ms, by cutting single periods out of the voice. Gaps up to 100 ms are filled by Opus, from the copy in the next packet where there is one. After a break in the network, the last half second of what was said meanwhile is still played, a little faster. Discord's apps also send packets that hold nothing but padding, and end a sentence with a frame of one byte; the first count as received, and the second ends the voice without an invented tail.
+
+**Keys.** The people in a channel are a group as in [MLS](https://www.rfc-editor.org/rfc/rfc9420.html), and agree on new keys whenever somebody comes or goes. That takes a Kindle a tenth of a second and more, so it has a goroutine of its own, and the sound goes on with the old keys until everybody is ready. All members may answer what the server proposes, but only the first answer counts, so Discodle leaves faster ones 0.8 seconds for it. It takes proposals from the server only, lets nobody in who is not in the channel, and refuses a group in which anybody else could propose changes. If a message does not fit, or the server says nothing for 15 seconds although it should, Discodle asks to be let in anew, and after two failures joins the channel again. The arithmetic is that of [mls-go](https://github.com/thomas-vilte/mls-go); the format of the encrypted sound and its keys are those of [dave-go](https://github.com/thomas-vilte/dave-go). Its ready-made session is not used. In version 0.6.1 it holds one lock over keys and sound, which would stop the sound of a Kindle for up to a second, and it cannot read several proposals in one message together with the current mls-go.
 
 **Clocks.** The device decides when the next samples are due. A headset gets one packet for every one that it sends; packets lost on the way in would leave gaps on the way out, so the time is watched as well.
 
-**Reconnecting.** A lost voice gateway is resumed for up to 90 seconds. If that fails, or the session is over, Discodle joins again, up to six times with growing pauses. A lost main gateway does not end a call. If the account joins elsewhere or is removed by a moderator, the call ends and says why.
+**Reconnecting.** A lost voice gateway is resumed for up to 90 seconds. If that fails, or the session is over, Discodle joins again, up to six times with growing pauses. A lost main gateway does not end a call. If somebody moves the account to another channel, the call follows. If the account joins elsewhere or is removed by a moderator, the call ends and says why.
+
+**Leaving.** The microphone closes first, then Discord is told, and only then the headset goes back to the Kindle, which takes some seconds. Discord is told even if something hangs.
 
 ## Discord's side
 
@@ -135,10 +141,9 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 
 ## Limits and open questions
 
-- Nobody has been heard, and Discodle has not been heard, in a real call yet. See the table at the top.
+- Nobody has listened to a real call through headphones yet, and Discodle has not been heard in one. See the table at the top.
 - One device, one firmware and one headset. The takeover needs a Broadcom chip on a serial port and the kernel's Bluetooth stack; other models may only be able to listen, or neither.
 - Changing between listening and the microphone interrupts the sound for some seconds. The Kindle's status bar shows Bluetooth as off while the microphone is in use.
-- If somebody joins a big call, computing the new keys can stop the sound for up to half a second.
 - Bluetooth and Wi-Fi share one antenna and one band. How well they get along during a call with a microphone is unknown. In one of six CVSD recordings the headset delivered less than half of its packets, for a reason that was not found.
 - A call costs battery: Wi-Fi, Bluetooth and the processor stay awake. This has not been measured.
 - No video, screen sharing, soundboard, volume per person, or calls in direct messages. No role in a stage channel other than the audience.
@@ -146,7 +151,7 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 
 ## Verification
 
-**On the PW4, with a real account** and the owner's consent, in one voice channel with nobody else in it:
+**On the PW4, with a real account** and the owner's consent. In a voice channel with nobody else in it:
 
 - Joined and left several times, with a diagnostic program that plays nothing and with the app. Transport encryption `aead_aes256_gcm_rtpsize`, DAVE version 1 announced by the server.
 - 25 minutes without an interruption, while headphones were searched for in vain.
@@ -154,9 +159,15 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 - 20 seconds in airplane mode, with the app: the network was back 7 seconds after the switch, and the call 5 seconds later. A disconnection that the Kindle repaired by itself at once went unnoticed.
 - The app in Traditional Chinese: channel list, the page of the channel, join, status without headphones, the bar in the channel list and in a text chat, hanging up from the bar, and the power button, which ends the call.
 
-**On the PW4, without Discord:** test tones over A2DP, heard by a person. Takeover, hands-free set-up, packets in both directions over CVSD and mSBC, and the return of the firmware's Bluetooth, several times and after `kill -9`. A loudspeaker near the headset was recorded, and the loudness over time matched what was played. The tests of `internal/voice`, `internal/audio` and `internal/call`, including a group of four with real MLS messages against a local server.
+In a voice channel where others were talking. No headphones were connected and nothing was recorded. A diagnostic program decrypted and decoded the voices, noted how loud they were, and threw them away:
 
-**With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `TestInterop` puts Discodle and [discord.js](https://discord.js.org/docs/packages/voice/0.19.0) into the same call on that server. The two share no code; discord.js uses OpenMLS in Rust for DAVE. With `@discordjs/voice` 0.19.2 and `@snazzah/davey` 0.1.12 every frame arrived unchanged in both directions, with either one first in the channel, with either one changing the group, while a third member came and went, after a lost gateway, with both transport encryptions, and without DAVE as on a stage. It runs only if Node and the package are there; the test says how. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
+- 14 minutes, after several shorter calls: no packet was lost or late. Voices broke off for a moment 26 times, because a packet took longer than the delay that had been learned so far.
+- Somebody left, and somebody came. The new keys were in use after 0.3 seconds. Neither the sound nor its encryption stopped.
+- Somebody moved the account to another channel. The call followed within 1.5 seconds.
+
+**On the PW4, without Discord:** test tones over A2DP, heard by a person. Takeover, hands-free set-up, packets in both directions over CVSD and mSBC, and the return of the firmware's Bluetooth, several times and after `kill -9`. A loudspeaker near the headset was recorded, and the loudness over time matched what was played. The tests of `internal/voice`, `internal/audio` and `internal/call`, including groups of up to four with real MLS messages against a local server.
+
+**With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `TestInterop` puts Discodle and [discord.js](https://discord.js.org/docs/packages/voice/0.19.0) into the same call on that server. The two share no code; discord.js uses OpenMLS in Rust for DAVE. With `@discordjs/voice` 0.19.2 and `@snazzah/davey` 0.1.12 every frame arrived unchanged in both directions, with either one first in the channel, with either one changing the group, with two let in at once, while a third member came and went, after a lost gateway, with both transport encryptions, and without DAVE as on a stage. It runs only if Node and the package are there; the test says how. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
 
 **Not checked:** everything marked in the table at the top, other Kindles, other headsets, and battery use. The sound was tried with the parts below `audio.Device`; the devices as they are now have only run without headphones.
 

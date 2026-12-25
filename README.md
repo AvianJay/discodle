@@ -23,7 +23,7 @@ Discodle can join a **voice channel** and play it through Bluetooth headphones, 
 - **Mute**, **Deafen**, volume, voice detection or a button to hold, and a bar with the call while you read a text channel.
 - Leaving or covering Discodle ends the call and closes the microphone. Nothing that is said is stored.
 
-**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4, listening and with nobody else there. Hearing other people and being heard in a real call has **not** been confirmed yet. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
+**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. In a real call the voices of others arrive there, are decrypted and decoded, but nobody has listened to them through headphones yet. Being heard in a real call has **not** been confirmed. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
 
 ## Install
 
