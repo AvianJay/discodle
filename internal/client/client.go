@@ -27,7 +27,7 @@ import (
 const api = "https://discord.com/api/v10"
 const Batch = 20
 const Version = "0.4.0"
-const userAgent = "Discodle/" + Version + " (Kindle; unofficial personal client)"
+const Agent = "Discodle/" + Version + " (Kindle; unofficial personal client)"
 
 // Report this app's own Gateway identity throughout the anonymous sign-in
 // transaction. Never borrow a browser identity, build number or device ID.
@@ -168,7 +168,7 @@ func (c *Client) exchange(method, path, kind string, data []byte, result any, au
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", Agent)
 	resp, err := transport.Do(req)
 	if err != nil {
 		return ErrOffline
@@ -315,6 +315,9 @@ type Item struct {
 	Permissions string `json:"permissions,omitempty"`
 	Owner       yes    `json:"owner,omitempty"`
 	News        bool   `json:",omitempty"` // an announcement channel
+	Voice       bool   `json:",omitempty"` // a channel to talk in
+	Stage       bool   `json:",omitempty"` // one where most only listen
+	Limit       int    `json:"user_limit,omitempty"`
 	Slow        int    `json:"rate_limit_per_user,omitempty"`
 	// Kept in the encrypted directory so returning offline retains inbox order.
 	LastMessageID  string `json:"last_message_id,omitempty"`
@@ -341,6 +344,9 @@ func (c *Client) Channels(guild string) ([]Item, error) {
 	list, _, err := c.Rooms(guild)
 	return list, err
 }
+
+// voiceType is true for a voice channel and for a stage.
+func voiceType(t int) bool { return t == 2 || t == 13 }
 
 // Rooms lists what can be opened here, and beside it the names of the other
 // channels by ID, for a post that mentions one.
@@ -383,8 +389,13 @@ func (c *Client) Rooms(guild string) ([]Item, map[string]string, error) {
 				ranks[ch.ID], names[ch.ID] = i+1, ch.Name
 			}
 		}
+		// Discord counts voice channels on their own and puts them last.
 		sort.SliceStable(list, func(i, j int) bool {
-			return ranks[list[i].ParentID] < ranks[list[j].ParentID]
+			a, b := list[i], list[j]
+			if ranks[a.ParentID] != ranks[b.ParentID] {
+				return ranks[a.ParentID] < ranks[b.ParentID]
+			}
+			return !voiceType(a.Type) && voiceType(b.Type)
 		})
 		for i := range list {
 			list[i].Category = names[list[i].ParentID]
@@ -396,7 +407,7 @@ func (c *Client) Rooms(guild string) ([]Item, map[string]string, error) {
 		if !valid(ch.ID) {
 			continue
 		}
-		if ch.NSFW || guild != "dm" && ch.Type != 0 && ch.Type != 5 {
+		if ch.NSFW || guild != "dm" && ch.Type != 0 && ch.Type != 5 && !voiceType(ch.Type) {
 			if others == nil {
 				others = make(map[string]string)
 			}
@@ -426,6 +437,7 @@ func (c *Client) Rooms(guild string) ([]Item, map[string]string, error) {
 			ch.Name = "Conversation"
 		}
 		ch.News = ch.Type == 5
+		ch.Voice, ch.Stage = guild != "dm" && voiceType(ch.Type), ch.Type == 13
 		out = append(out, ch.Item)
 	}
 	if guild == "dm" {

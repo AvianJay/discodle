@@ -222,6 +222,16 @@ func (s *liveScanner) fields(f *liveFrame, data bool) bool {
 			if !s.fields(f, true) {
 				return false
 			}
+		} else if data && name == "guilds" && f.T == "READY_SUPPLEMENTAL" {
+			if !s.voiceGuilds(f) {
+				return false
+			}
+		} else if data && name == "voice_states" && (f.T == "GUILD_CREATE" || f.T == "PASSIVE_UPDATE_V1") {
+			var g guildVoice
+			if !s.voiceStates(&g) {
+				return false
+			}
+			f.D.voices = append(f.D.voices, g)
 		} else {
 			if dst != nil {
 				s.begin(maxSize)

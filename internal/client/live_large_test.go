@@ -63,7 +63,7 @@ func TestLiveStreamLargeStartup(t *testing.T) {
 	server.SetWriteDeadline(deadline)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1)}
+	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
 	l.Watch("dm", "75")
 	var state liveSession
 	done := make(chan liveResult, 1)

@@ -188,7 +188,9 @@ func TestChannelSelection(t *testing.T) {
 		exchange{method: "GET", url: base + "/guilds/7/channels?permissions=true", status: 200, response: `[
 			{"id":"1","type":0,"position":3,"name":"chat"},
 			{"id":"2","type":5,"position":2,"name":"公告","permissions":"1024","rate_limit_per_user":5},
-			{"id":"3","type":2,"name":"voice"},{"id":"4","type":0,"nsfw":true},{"id":"bad","type":0,"name":"x"}]`},
+			{"id":"3","type":2,"position":0,"name":"voice","user_limit":12,"permissions":"1048576"},
+			{"id":"5","type":13,"position":1,"name":"stage"},{"id":"6","type":15,"name":"forum"},
+			{"id":"4","type":0,"nsfw":true},{"id":"bad","type":0,"name":"x"}]`},
 		exchange{method: "GET", url: base + "/users/@me/channels", status: 200, response: `[
 			{"id":"8","type":1,"recipients":[{"username":"a","global_name":"玲","id":"123","avatar":"abc"}]},
 			{"id":"9","type":3,"icon":"def","owner_id":"345","recipients":[{"username":"a","avatar":"g"},{"username":"b"}]},
@@ -197,7 +199,8 @@ func TestChannelSelection(t *testing.T) {
 		guild string
 		want  []Item
 	}{
-		{"7", []Item{{ID: "2", Name: "公告", News: true, Permissions: "1024", Slow: 5}, {ID: "1", Name: "chat"}}},
+		{"7", []Item{{ID: "2", Name: "公告", News: true, Permissions: "1024", Slow: 5}, {ID: "1", Name: "chat"},
+			{ID: "3", Name: "voice", Voice: true, Limit: 12, Permissions: "1048576"}, {ID: "5", Name: "stage", Voice: true, Stage: true}}},
 		{"dm", []Item{{ID: "9", Name: "a, b", Group: true, Icon: "def"}, {ID: "8", Name: "玲", OwnerID: "123", Icon: "abc"}}},
 	} {
 		got, others, err := c.Rooms(tc.guild)
@@ -205,7 +208,7 @@ func TestChannelSelection(t *testing.T) {
 			t.Error("wrong channel type, order or display name")
 		}
 		// Channels this reader cannot open still have a name in a mention.
-		if (tc.guild == "7") != reflect.DeepEqual(others, map[string]string{"3": "voice"}) {
+		if (tc.guild == "7") != reflect.DeepEqual(others, map[string]string{"6": "forum"}) {
 			t.Error("wrong names of other channels")
 		}
 	}

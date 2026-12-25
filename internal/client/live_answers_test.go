@@ -48,7 +48,7 @@ func TestLiveTyping(t *testing.T) {
 
 // Typing must neither push out a post nor call for a refresh.
 func TestLiveTypingNeverCrowds(t *testing.T) {
-	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1)}
+	l := &Live{events: make(chan LiveEvent, 8), changed: make(chan struct{}, 1), voices: newVoices()}
 	l.Watch("14", "55")
 	var d liveData
 	if json.Unmarshal([]byte(`{"channel_id":"55","guild_id":"14","user_id":"8"}`), &d) != nil {
