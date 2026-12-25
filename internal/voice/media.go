@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/disgoorg/godave"
 	"github.com/gorilla/websocket"
 )
 
@@ -67,7 +66,6 @@ func (c *Conn) open(ctx context.Context, data []byte) error {
 	c.mu.Lock()
 	c.ssrc = d.SSRC
 	c.mu.Unlock()
-	c.dave.AssignSsrcToCodec(d.SSRC, godave.CodecOpus)
 	sock, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: ip, Port: d.Port})
 	if err != nil {
 		c.detail("UDP dial")
@@ -156,7 +154,7 @@ func (c *Conn) describe(ctx context.Context, data []byte) error {
 	l.out = outgoing{aead: aead, ssrc: c.ssrc}
 	c.described = true
 	c.trace("described, DAVE version " + strconv.Itoa(int(d.Version)))
-	c.dave.OnSelectProtocolAck(d.Version)
+	c.dave.do(func() { c.dave.choose(d.Version) })
 	// Without one of these the server neither sends nor accepts sound.
 	if err := c.announce(false); err != nil {
 		return errLost
@@ -232,8 +230,7 @@ func (c *Conn) hear(s sound, plain []byte) {
 	}
 	n := 0
 	if len(s.frame) > 0 {
-		var err error
-		if n, err = c.dave.Decrypt(godave.UserID(user), s.frame, plain); err != nil || n == 0 {
+		if n = c.dave.open(user, plain, s.frame); n == 0 {
 			return
 		}
 	}
@@ -287,12 +284,12 @@ func (c *Conn) speak(ctx context.Context, l *line) {
 	sealed, packet := make([]byte, mostPacket), make([]byte, 0, mostPacket)
 	transmit := func(frame []byte) {
 		l.out.stamp += frameClock
-		if len(frame) > mostPacket-200 || c.dave.ShouldHoldFrames() {
-			return // Nobody could decrypt it yet.
-		}
-		n, err := c.dave.Encrypt(l.out.ssrc, frame, sealed)
-		if err != nil {
+		if len(frame) > mostPacket-200 {
 			return
+		}
+		n := c.dave.seal(sealed, frame)
+		if n == 0 {
+			return // Nobody could decrypt it yet.
 		}
 		l.out.seq++
 		packet = l.out.packet(packet[:0], sealed[:n])

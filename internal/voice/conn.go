@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -19,9 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/disgoorg/godave"
 	"github.com/gorilla/websocket"
-	"github.com/thomas-vilte/dave-go/session"
 )
 
 // Ticket is what the main gateway answers when this account joins a channel.
@@ -45,7 +42,7 @@ type State int
 const (
 	Connecting  State = iota
 	Connected         // sound can flow
-	Interrupted       // the gateway is gone, and is being called again
+	Interrupted       // it cannot for the moment, but this will pass
 	Ended             // see Err
 )
 
@@ -70,7 +67,8 @@ type Options struct {
 	// token, a key or an address.
 	Trace func(string)
 
-	dial func(ctx context.Context, url string) (*websocket.Conn, error)
+	dial  func(ctx context.Context, url string) (*websocket.Conn, error)
+	yield time.Duration
 }
 
 // Info is a snapshot for display.
@@ -91,7 +89,7 @@ type Conn struct {
 	ticket Ticket
 	opt    Options
 	sink   Sink
-	dave   *session.Session
+	dave   *circle
 	cancel context.CancelFunc
 	done   chan struct{}
 	out    chan []byte // coded frames; nil ends a sentence
@@ -148,10 +146,19 @@ func Dial(t Ticket, sink Sink, opt Options) *Conn {
 			c.broken <- ErrRefused
 		}
 	}
-	c.dave = session.New(godave.UserID(t.User), davePort{c}, session.WithStrictEncrypt(),
-		session.WithLogger(slog.New(traceHandler{c.trace})))
-	channel, _ := strconv.ParseUint(t.Channel, 10, 64)
-	c.dave.SetChannelID(godave.ChannelID(channel))
+	c.dave = newCircle(t.User, t.Channel, c.tell, c.fail, c.trace)
+	if opt.yield > 0 {
+		c.dave.yield = opt.yield
+	}
+	c.tasks.Add(1)
+	go func() {
+		defer c.tasks.Done()
+		c.dave.run(ctx, func() {
+			if opt.Changed != nil {
+				opt.Changed()
+			}
+		})
+	}()
 	go c.run(ctx)
 	return c
 }
@@ -172,11 +179,17 @@ func (c *Conn) Err() error {
 }
 
 func (c *Conn) Info() Info {
-	state := c.dave.State()
+	ready, private, begun := c.dave.state()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	i := c.info
-	i.Private = state.Ready && state.ProtocolVersion > 0
+	i.Private = private
+	if i.State == Connected && !ready {
+		// The server is there, but the others have not let this account in.
+		if i.State = Connecting; begun {
+			i.State = Interrupted
+		}
+	}
 	return i
 }
 
@@ -234,7 +247,10 @@ func (c *Conn) run(ctx context.Context) {
 			end = err
 			break
 		}
-		if c.Info().State == Connected {
+		c.mu.Lock()
+		connected := c.info.State == Connected
+		c.mu.Unlock()
+		if connected {
 			lost, tries = time.Now(), 0
 			c.state(Interrupted)
 		}
@@ -254,7 +270,6 @@ func (c *Conn) run(ctx context.Context) {
 	c.cancel()
 	c.unplug()
 	c.tasks.Wait()
-	_ = c.dave.Close()
 	c.mu.Lock()
 	c.err = end
 	for id := range c.speakers {
@@ -499,6 +514,7 @@ func (c *Conn) serve(ctx context.Context) error {
 				talking := c.talking
 				c.mu.Unlock()
 				_ = c.announce(talking)
+				c.dave.do(c.dave.repeat)
 				c.set(func(i *Info) { i.State, i.Detail = Connected, "" })
 			case opDescription:
 				if err := c.describe(ctx, m.data); err != nil {
@@ -523,25 +539,16 @@ func (c *Conn) greet() error {
 	c.unplug()
 	return c.send(opIdentify, map[string]any{"server_id": c.ticket.Server, "user_id": c.ticket.User,
 		"session_id": c.ticket.Session, "token": c.ticket.Token, "video": false,
-		"max_dave_protocol_version": c.dave.MaxSupportedProtocolVersion()})
+		"max_dave_protocol_version": daveVersion})
 }
 
 // handle takes every message that is not about the connection itself.
 func (c *Conn) handle(ctx context.Context, m message) error {
-	var d struct {
-		User       string   `json:"user_id"`
-		Users      []string `json:"user_ids"`
-		SSRC       uint32   `json:"ssrc"`
-		AudioSSRC  uint32   `json:"audio_ssrc"`
-		Transition uint16   `json:"transition_id"`
-		Version    uint16   `json:"protocol_version"`
-		Epoch      int      `json:"epoch"`
-	}
+	var d notice
 	binaryOnly := m.op == opExternalSender || m.op == opProposals || m.op == opAnnounceCommit || m.op == opWelcome
 	if !binaryOnly && len(m.data) > 0 && m.op != opReady && json.Unmarshal(m.data, &d) != nil {
 		return nil // Something new. It cannot be what this app waits for.
 	}
-	began := time.Now()
 	switch m.op {
 	case opReady:
 		return c.open(ctx, m.data)
@@ -549,41 +556,11 @@ func (c *Conn) handle(ctx context.Context, m message) error {
 		c.introduce(d.User, d.SSRC)
 	case opVideo:
 		c.introduce(d.User, d.AudioSSRC)
-	case opClientsConnect:
-		for _, u := range d.Users {
-			c.dave.AddUser(godave.UserID(u))
-		}
 	case opClientDisconnect:
-		c.dave.RemoveUser(godave.UserID(d.User))
 		c.forget(d.User, 0)
-	case opPrepareTransition:
-		c.dave.OnDavePrepareTransition(d.Transition, d.Version)
-	case opExecuteTransition:
-		c.dave.OnDaveExecuteTransition(d.Transition)
-	case opPrepareEpoch:
-		c.dave.OnDavePrepareEpoch(d.Epoch, d.Version)
-	case opExternalSender:
-		c.dave.OnDaveMLSExternalSenderPackage(m.data)
-	case opProposals:
-		c.dave.OnDaveMLSProposals(m.data)
-	case opAnnounceCommit, opWelcome:
-		if len(m.data) < 2 {
-			return nil
-		}
-		id, body := binary.BigEndian.Uint16(m.data), m.data[2:]
-		if m.op == opWelcome {
-			c.dave.OnDaveMLSWelcome(id, body)
-		} else {
-			c.dave.OnDaveMLSPrepareCommitTransition(id, body)
-		}
-	default:
-		return nil
-	}
-	if m.op >= opPrepareTransition {
-		c.trace("DAVE message " + strconv.Itoa(m.op) + ", " + strconv.Itoa(int(time.Since(began).Milliseconds())) + " ms")
-		if c.opt.Changed != nil {
-			c.opt.Changed() // Info says whether the call is private.
-		}
+		fallthrough
+	case opClientsConnect, opPrepareTransition, opExecuteTransition, opPrepareEpoch, opExternalSender, opProposals, opAnnounceCommit, opWelcome:
+		c.dave.do(func() { c.dave.take(m.op, d, m.data) })
 	}
 	return nil
 }
@@ -638,29 +615,10 @@ func (c *Conn) announce(talking bool) error {
 	return c.send(opSpeaking, map[string]any{"speaking": flag, "delay": 0, "ssrc": ssrc})
 }
 
-// davePort carries the messages of the end-to-end encryption to the gateway.
-type davePort struct{ c *Conn }
-
-func (p davePort) binary(op byte, b []byte) error {
-	return p.c.write(websocket.BinaryMessage, append([]byte{op}, b...))
+// tell sends a message about the encryption between the members.
+func (c *Conn) tell(op int, data any) error {
+	if b, ok := data.([]byte); ok {
+		return c.write(websocket.BinaryMessage, append([]byte{byte(op)}, b...))
+	}
+	return c.send(op, data)
 }
-func (p davePort) SendMLSKeyPackage(b []byte) error    { return p.binary(opKeyPackage, b) }
-func (p davePort) SendMLSCommitWelcome(b []byte) error { return p.binary(opCommitWelcome, b) }
-func (p davePort) SendReadyForTransition(id uint16) error {
-	return p.c.send(opTransitionReady, map[string]any{"transition_id": id})
-}
-func (p davePort) SendInvalidCommitWelcome(id uint16) error {
-	return p.c.send(opInvalidCommit, map[string]any{"transition_id": id})
-}
-
-// traceHandler passes on only the fixed text of a warning. What the library
-// attaches to it names users and channels.
-type traceHandler struct{ trace func(string) }
-
-func (h traceHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
-func (h traceHandler) Handle(_ context.Context, r slog.Record) error {
-	h.trace("DAVE: " + r.Message)
-	return nil
-}
-func (h traceHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h traceHandler) WithGroup(string) slog.Handler      { return h }

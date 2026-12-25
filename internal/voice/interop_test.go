@@ -72,6 +72,27 @@ func TestInterop(t *testing.T) {
 		b.tells(t, s, "were you away", a)
 		s.kept(t)
 	})
+	// Two come in the same moment, and either side makes the keys for all four.
+	for name, slow := range map[string]string{"Discodle lets two in": "1002", "discord.js lets two in": "1001"} {
+		t.Run(name, func(t *testing.T) {
+			s := newServer(t, 1)
+			s.modes = []string{modeAES}
+			a := s.join(t, "1001")
+			b := s.invite(t, "1002", "1001", "1003")
+			private(t, 1, a)
+			s.with(func() { s.gather, s.slow = true, slow })
+			c := s.enter(t, "1003")
+			d := s.invite(t, "1004", "1001", "1003")
+			eventually(t, "two want in", s.is(func() bool { return len(s.proposed) == 2 }))
+			s.with(s.spread)
+			private(t, 2, a, c)
+			c.tells(t, b, "here we are")
+			c.tells(t, d, "all at once")
+			b.tells(t, s, "welcome", a, c)
+			d.tells(t, s, "thank you", a, c)
+			s.kept(t)
+		})
+	}
 	t.Run("without DAVE", func(t *testing.T) {
 		s := newServer(t, 0)
 		s.modes = []string{modeAES}

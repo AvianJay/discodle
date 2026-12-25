@@ -17,18 +17,32 @@ type member struct {
 	user string
 }
 
+// join waits until the others can be heard.
 func (s *server) join(t testing.TB, user string) *member {
 	t.Helper()
+	m := s.enter(t, user)
+	eventually(t, user+" connects", func() bool { return m.Info().State == Connected })
+	return m
+}
+
+func (s *server) enter(t testing.TB, user string) *member {
+	t.Helper()
 	e := newEar()
-	c := Dial(s.ticket(user), e, Options{Agent: "test", dial: s.dial, Trace: func(l string) {
+	c := Dial(s.ticket(user), e, Options{Agent: "test", dial: s.dial, yield: 5 * time.Millisecond, Trace: func(l string) {
 		if strings.HasPrefix(l, "DAVE") {
 			t.Log(user, l)
 		}
 	}})
 	m := &member{c, e, user}
 	t.Cleanup(c.Close)
-	eventually(t, user+" connects", func() bool { return c.Info().State == Connected })
 	return m
+}
+
+// epoch is the one that a member speaks in.
+func (m *member) epoch() uint64 {
+	m.dave.mu.Lock()
+	defer m.dave.mu.Unlock()
+	return m.dave.speaks
 }
 
 func (s *server) ssrcOf(user string) uint32 {
@@ -41,7 +55,7 @@ func (s *server) ssrcOf(user string) uint32 {
 func private(t testing.TB, epoch uint64, who ...*member) {
 	t.Helper()
 	for _, m := range who {
-		eventually(t, m.user+" is private", func() bool { return m.Info().Private && m.dave.State().EpochID >= epoch })
+		eventually(t, m.user+" is private", func() bool { return m.Info().Private && m.epoch() >= epoch })
 	}
 }
 
@@ -121,7 +135,7 @@ func TestLastOneStaysPrivate(t *testing.T) {
 	a.say(t, s, "both here", b)
 	b.Close()
 	s.leave("1002")
-	eventually(t, "a new group", func() bool { return a.Info().Private && a.dave.State().EpochID == 0 })
+	eventually(t, "a new group", func() bool { return a.Info().Private && a.epoch() == 0 })
 	c := s.join(t, "1003")
 	private(t, 1, a, c)
 	a.say(t, s, "with somebody else", c)
@@ -213,7 +227,10 @@ func TestPacketsWithoutSound(t *testing.T) {
 	if speaks() {
 		t.Error("still marked after the last frame")
 	}
-	s.hollow("1001")
+	// Clients do this to find out how much gets through.
+	padding := make([]byte, 200)
+	padding[len(padding)-1] = byte(len(padding))
+	s.inject("1001", 0x20, padding)
 	eventually(t, "a packet of padding", func() bool { return b.heard(id, "") > 0 })
 	if speaks() {
 		t.Error("padding counts as speech")

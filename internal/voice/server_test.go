@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +39,12 @@ type server struct {
 	version int // of DAVE
 	modes   []string
 	noUDP   bool   // swallow every packet, as some firewalls do
-	slow    string // the user whose commits always come too late
+	slow    string // the user whose commits always come too late, or "all"
+	spoil   string // the user who gets the next change of the group with a wrong byte
+	forge   string // the user who is told that somebody else is the server
+	ghost   string // the user whom nobody is told about
+	gather  bool   // keep proposals, to send them all in one message
+	linger  bool   // do not begin a new epoch before told to
 
 	mu      sync.Mutex
 	clients map[string]*client
@@ -51,11 +57,18 @@ type server struct {
 	epoch       uint64
 	leaves      []string // users in the group, by leaf
 	pending     map[string][]byte
-	proposed    []string // waiting for a commit, "+user" or "-user"
-	batch       []byte   // the proposals of this epoch
+	proposed    []proposal // waiting for a commit
+	transitions []uint16   // not executed yet
 	transition  uint16
-	ready       map[string]bool
+	ready       map[string]uint16 // the last transition that a user is ready for
 	invalidated int
+	commits     map[string]int // that came from a user
+}
+
+type proposal struct {
+	about string // "+user" or "-user"
+	body  []byte
+	sent  bool
 }
 
 type client struct {
@@ -82,7 +95,7 @@ type numbered struct {
 func newServer(t testing.TB, version int) *server {
 	t.Helper()
 	s := &server{t: t, channel: "987654321", version: version, modes: []string{"xsalsa20_poly1305", modeChaCha, modeAES},
-		clients: make(map[string]*client), pending: make(map[string][]byte), ready: make(map[string]bool), number: 1000}
+		clients: make(map[string]*client), pending: make(map[string][]byte), ready: make(map[string]uint16), commits: make(map[string]int), number: 1000}
 	var err error
 	if s.signer, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
 		t.Fatal(err)
@@ -245,14 +258,18 @@ func (s *server) text(c *client, ws *websocket.Conn, b []byte) *client {
 		}
 		s.json(c, opClientsConnect, map[string]any{"user_ids": others}, true)
 		for _, o := range s.clients {
-			if o != c && o.key != nil {
+			if o != c && o.key != nil && c.user != s.ghost {
 				s.json(o, opClientsConnect, map[string]any{"user_ids": []string{c.user}}, true)
 				s.json(o, opSpeaking, map[string]any{"user_id": c.user, "ssrc": c.ssrc, "speaking": 0}, true)
 				s.json(c, opSpeaking, map[string]any{"user_id": o.user, "ssrc": o.ssrc, "speaking": 0}, true)
 			}
 		}
 		if s.version > 0 {
-			s.raw(c, opExternalSender, s.external)
+			external := bytes.Clone(s.external)
+			if c.user == s.forge {
+				external[len(external)-1]++
+			}
+			s.raw(c, opExternalSender, external)
 		}
 	case opHeartbeat:
 		if m.D["t"] == nil || m.D["seq_ack"] == nil {
@@ -265,12 +282,16 @@ func (s *server) text(c *client, ws *websocket.Conn, b []byte) *client {
 		}
 		c.speaking = append(c.speaking, int(m.D["speaking"].(float64)))
 	case opTransitionReady:
-		if uint16(m.D["transition_id"].(float64)) == s.transition {
-			s.ready[c.user] = true
+		s.ready[c.user] = uint16(m.D["transition_id"].(float64))
+		if !s.linger {
 			s.execute()
 		}
 	case opInvalidCommit:
+		// Out of the group, and in again with the key package that follows.
 		s.invalidated++
+		if i := s.leaf(c.user); i >= 0 {
+			s.propose("-"+c.user, group.NewRemoveProposal(group.LeafNodeIndex(i)))
+		}
 	default:
 		s.fail("unexpected opcode %d", m.Op)
 	}
@@ -302,8 +323,8 @@ func (s *server) raw(c *client, op byte, body []byte) {
 	_ = c.ws.WriteMessage(websocket.BinaryMessage, b)
 }
 
-// proposal signs an MLS proposal as the external sender of the group.
-func (s *server) proposal(p *group.Proposal) []byte {
+// sign makes an MLS proposal as the external sender of the group.
+func (s *server) sign(p *group.Proposal) []byte {
 	id, _ := strconv.ParseUint(s.channel, 10, 64)
 	m, err := framing.NewPublicMessage(framing.FramedContent{
 		GroupID: binary.BigEndian.AppendUint64(nil, id), Epoch: s.epoch,
@@ -317,13 +338,49 @@ func (s *server) proposal(p *group.Proposal) []byte {
 	return framing.NewMLSMessagePublic(m).Marshal()
 }
 
-func (s *server) propose(entry string, p *group.Proposal, except string) {
-	b := s.proposal(p)
-	s.proposed = append(s.proposed, entry)
-	s.batch = append(s.batch, b...)
+func (s *server) propose(about string, p *group.Proposal) {
+	s.proposed = append(s.proposed, proposal{about: about, body: s.sign(p)})
+	if !s.gather {
+		s.spread()
+	}
+}
+
+// spread sends the proposals that were not sent yet, in one message.
+func (s *server) spread() {
 	for _, c := range s.clients {
-		if c.user != except && c.key != nil && (s.epoch == 0 || s.leaf(c.user) >= 0) {
-			s.raw(c, opProposals, append([]byte{0}, vector(b)...))
+		if c.key == nil || s.epoch > 0 && s.leaf(c.user) < 0 {
+			continue
+		}
+		var list []byte
+		for _, p := range s.proposed {
+			if !p.sent && p.about[1:] != c.user {
+				list = append(list, p.body...)
+			}
+		}
+		if list != nil {
+			s.raw(c, opProposals, append([]byte{0}, vector(list)...))
+		}
+	}
+	for i := range s.proposed {
+		s.proposed[i].sent = true
+	}
+}
+
+// revoke takes the last proposal back.
+func (s *server) revoke() {
+	p := s.proposed[len(s.proposed)-1]
+	s.proposed = s.proposed[:len(s.proposed)-1]
+	m, err := framing.UnmarshalMLSMessage(p.body)
+	if err != nil {
+		s.fail("%v", err)
+		return
+	}
+	public, _ := m.AsPublic()
+	signed := framing.AuthenticatedContent{WireFormat: framing.WireFormatPublicMessage, Content: public.Content, Auth: public.Auth}
+	ref := group.ComputeProposalRef(signed.Marshal(), ciphersuite.MLS128DHKEMP256)
+	for _, c := range s.clients {
+		if c.key != nil && p.about[1:] != c.user {
+			s.raw(c, opProposals, append([]byte{1}, vector(vector(ref))...))
 		}
 	}
 }
@@ -345,18 +402,23 @@ func (s *server) binary(c *client, op byte, b []byte) {
 			s.fail("key package: %v", err)
 			return
 		}
-		old := len(s.batch)
+		var old []byte
+		for _, p := range s.proposed {
+			if p.sent {
+				old = append(old, p.body...)
+			}
+		}
 		s.pending[c.user] = b
-		s.propose("+"+c.user, group.NewAddProposal(kp), c.user)
-		if s.epoch == 0 && old > 0 {
+		s.propose("+"+c.user, group.NewAddProposal(kp))
+		if s.epoch == 0 && old != nil {
 			// It has a group of its own now and may commit as well.
-			s.raw(c, opProposals, append([]byte{0}, vector(s.batch[:old])...))
+			s.raw(c, opProposals, append([]byte{0}, vector(old)...))
 		}
 		if len(s.clients) == 1 {
 			s.json(c, opPrepareTransition, map[string]any{"transition_id": 0, "protocol_version": s.version}, true)
 		}
 	case opCommitWelcome:
-		m, size := split(b)
+		m, size := apart(b)
 		if m == nil {
 			s.fail("a commit that cannot be read")
 			return
@@ -366,8 +428,18 @@ func (s *server) binary(c *client, op byte, b []byte) {
 			s.fail("a commit nobody can check")
 			return
 		}
-		if pub.Content.Epoch != s.epoch || len(s.proposed) == 0 || c.user == s.slow {
+		s.commits[c.user]++
+		if pub.Content.Epoch != s.epoch || len(s.proposed) == 0 || c.user == s.slow || s.slow == "all" {
 			return // Another member was faster.
+		}
+		data, _ := pub.Content.CommitData()
+		parsed, err := group.UnmarshalCommit(data)
+		if err != nil {
+			s.fail("commit: %v", err)
+			return
+		}
+		if s.epoch > 0 && len(parsed.Proposals) != len(s.proposed) {
+			return // It has to be for all of them.
 		}
 		s.commit(c, b[:size], b[size:])
 	default:
@@ -375,9 +447,9 @@ func (s *server) binary(c *client, op byte, b []byte) {
 	}
 }
 
-// split finds the end of the commit. A bare Welcome may follow, which starts
+// apart finds the end of the commit. A bare Welcome may follow, which starts
 // with the number of the cipher suite.
-func split(b []byte) (*framing.MLSMessage, int) {
+func apart(b []byte) (*framing.MLSMessage, int) {
 	if m, err := framing.UnmarshalMLSMessage(b); err == nil {
 		return m, len(b)
 	}
@@ -404,9 +476,9 @@ func (s *server) commit(by *client, commit, welcome []byte) {
 	}
 	var added []string
 	for _, p := range s.proposed {
-		user := p[1:]
+		user := p.about[1:]
 		switch {
-		case p[0] == '-':
+		case p.about[0] == '-':
 			if i := s.leaf(user); i >= 0 {
 				s.leaves[i] = ""
 			}
@@ -424,29 +496,65 @@ func (s *server) commit(by *client, commit, welcome []byte) {
 	}
 	s.epoch++
 	s.transition++
-	s.proposed, s.batch, s.ready = nil, nil, make(map[string]bool)
-	id := binary.BigEndian.AppendUint16(nil, s.transition)
+	s.transitions = append(s.transitions, s.transition)
+	s.proposed = nil
 	for _, u := range members {
-		if c := s.clients[u]; c != nil && s.leaf(u) >= 0 {
-			s.raw(c, opAnnounceCommit, append(append([]byte(nil), id...), commit...))
+		if s.leaf(u) >= 0 && !slices.Contains(added, u) {
+			s.announce(u, opAnnounceCommit, commit)
 		}
 	}
 	for _, u := range added {
-		if c := s.clients[u]; c != nil {
-			s.raw(c, opWelcome, append(append([]byte(nil), id...), welcome...))
+		s.announce(u, opWelcome, welcome)
+	}
+}
+
+func (s *server) announce(user string, op byte, body []byte) {
+	c := s.clients[user]
+	if c == nil {
+		return
+	}
+	b := append(binary.BigEndian.AppendUint16(nil, s.transition), body...)
+	if user == s.spoil {
+		b[len(b)-1]++
+		s.spoil = ""
+	}
+	s.raw(c, op, b)
+}
+
+// execute begins the transitions that everybody is ready for.
+func (s *server) execute() {
+	for len(s.transitions) > 0 {
+		id := s.transitions[0]
+		for _, c := range s.clients {
+			if c.key != nil && s.ready[c.user] < id && (s.leaf(c.user) >= 0 || s.version == 0) {
+				return
+			}
+		}
+		s.transitions = s.transitions[1:]
+		for _, c := range s.clients {
+			if c.key != nil {
+				s.json(c, opExecuteTransition, map[string]any{"transition_id": id}, true)
+			}
 		}
 	}
 }
 
-func (s *server) execute() {
-	for _, u := range s.leaves {
-		if u != "" && !s.ready[u] {
-			return
-		}
+// change goes to another version of DAVE, like when somebody with an old client
+// comes or goes.
+func (s *server) change(version int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.version = version
+	s.epoch, s.leaves, s.proposed = 0, nil, nil
+	if version == 0 {
+		s.transition++
+		s.transitions = append(s.transitions, s.transition)
 	}
-	for _, u := range s.leaves {
-		if c := s.clients[u]; c != nil {
-			s.json(c, opExecuteTransition, map[string]any{"transition_id": s.transition}, true)
+	for _, c := range s.clients {
+		if version == 0 {
+			s.json(c, opPrepareTransition, map[string]any{"transition_id": s.transition, "protocol_version": 0}, true)
+		} else {
+			s.json(c, opPrepareEpoch, map[string]any{"epoch": 1, "protocol_version": version}, true)
 		}
 	}
 }
@@ -465,13 +573,13 @@ func (s *server) leave(user string) {
 	if i := s.leaf(user); i >= 0 {
 		if len(s.clients) == 1 {
 			// The last one starts a new group.
-			s.epoch, s.leaves, s.proposed, s.batch = 0, nil, nil, nil
+			s.epoch, s.leaves, s.proposed = 0, nil, nil
 			for _, o := range s.clients {
 				s.json(o, opPrepareEpoch, map[string]any{"epoch": 1, "protocol_version": s.version}, true)
 			}
 			return
 		}
-		s.propose("-"+user, group.NewRemoveProposal(group.LeafNodeIndex(i)), user)
+		s.propose("-"+user, group.NewRemoveProposal(group.LeafNodeIndex(i)))
 	}
 }
 
@@ -562,16 +670,12 @@ func (s *server) deliver(by *client, header, body []byte) {
 	}
 }
 
-// hollow sends a packet of nothing but padding in the name of a user, as their
-// client does to find out how much gets through.
-func (s *server) hollow(user string) {
+// inject sends the others something in the name of a user.
+func (s *server) inject(user string, flags byte, body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	by := s.clients[user]
-	padding := make([]byte, 200)
-	padding[len(padding)-1] = byte(len(padding))
-	head := binary.BigEndian.AppendUint32([]byte{0x80 | 0x20, opusType, 0, 1, 0, 0, 0, 0}, by.ssrc)
-	s.deliver(by, head, padding)
+	s.deliver(by, binary.BigEndian.AppendUint32([]byte{0x80 | flags, opusType, 0, 1, 0, 0, 0, 0}, by.ssrc), body)
 }
 
 // ear remembers what a connection delivers.

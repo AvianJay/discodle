@@ -3,7 +3,6 @@ module discodle
 go 1.27
 
 require (
-	github.com/disgoorg/godave v0.3.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jezek/xgb v1.3.1
 	github.com/thomas-vilte/dave-go v0.6.1
