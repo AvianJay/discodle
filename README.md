@@ -1,8 +1,12 @@
-# Discodle 0.4.0 · Paperwhite 4
+# Discodle 0.5.0 · Paperwhite 4
 
 Standalone unofficial Discord client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
-**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Version 0.4.0 adds the features listed under [New in 0.4.0](#new-in-040); they ran against scripted responses only and still need a check on a Kindle and with a real account. Battery use and physical panel refresh remain unmeasured.
+**Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Version 0.4.0 adds the features listed under [New in 0.4.0](#new-in-040); they ran against scripted responses only and still need a check on a Kindle and with a real account. Version 0.5.0 adds experimental [voice channels](#voice-channels-experimental); a user had a normal conversation through a Bluetooth headset on the same PW4, with a build of the same code. Battery use and physical panel refresh remain unmeasured.
+
+## New in 0.5.0
+
+- **[Voice channels](#voice-channels-experimental)** (experimental): listen through Bluetooth headphones and talk with the microphone of a headset.
 
 ## New in 0.4.0
 
@@ -14,7 +18,7 @@ Standalone unofficial Discord client for the jailbroken **Kindle Paperwhite 10th
 - Large emoji, real headings and italics, and labels for app activities instead of `[No text content]`.
 - **Bot** and **server tag** marks beside names.
 
-## Voice channels (experimental, not released yet)
+## Voice channels (experimental)
 
 Discodle can join a **voice channel** and play it through Bluetooth headphones, and use the **microphone** of a headset on a Kindle whose Bluetooth chip allows it. It does this alone, without a phone or a server, and with Discord's end-to-end encryption.
 
@@ -23,7 +27,7 @@ Discodle can join a **voice channel** and play it through Bluetooth headphones, 
 - **Mute**, **Deafen**, volume, voice detection or a button to hold, and a bar with the call while you read a text channel.
 - Leaving or covering Discodle ends the call and closes the microphone. Nothing that is said is stored.
 
-**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. Its owner has had a normal conversation with it, through a Bluetooth headset and its microphone. This was one call with one headset; its delay and sound quality were not measured. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
+**Status:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. Its owner has had a normal conversation with it, through a Bluetooth headset and its microphone. This was one call with one headset; its delay and sound quality were not measured. During development the Kindle stopped reacting once in a call, and restarted by itself once. The cause of the restart is fixed; that of the other was not found. If the screen no longer reacts, hold the power button for 40 seconds. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
 
 ## Install
 

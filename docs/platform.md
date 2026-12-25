@@ -144,8 +144,9 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    hour with a chat open, and check that Live returns. In a channel of your
    own, edit, pin and delete a post, mention yourself from a second account,
    and run one app command. Watch for ghosting where the typing line changes.
-10. [Voice channels](voice.md), not released yet. With headphones connected, join a
-   channel with a second account in it. Check that both hear each other,
+10. New in 0.5.0: [voice channels](voice.md). A user had a normal conversation
+   through a headset; the rest of this was not tried by hand. With headphones
+   connected, join a channel with a second account in it. Check that both hear each other,
    the marks for speakers, **Mute**, push-to-talk, the button of the headset
    and the volume. Switch the microphone on and off, and the headphones off
    and on, during the call. Read a text channel meanwhile and look for gaps in
