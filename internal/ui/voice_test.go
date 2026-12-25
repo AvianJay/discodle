@@ -311,6 +311,24 @@ func TestVoiceCall(t *testing.T) {
 	if !a.OnCall() || a.voice.at.ID != "50" || a.voice.room.Name != "Drawing table" {
 		t.Error("lost track of the call")
 	}
+	// Even to a channel that is left out of the list, like one for adults. Its
+	// posts stay closed.
+	l.status.Channel = "99"
+	if !a.OnCall() || a.voice.at.ID != "99" || !shows(a, tr("Leave")) {
+		t.Error("lost track of the call in a channel that is not listed")
+	}
+	a.Tap(895, 73)
+	if a.screen != "call" {
+		t.Error("opened the posts of a channel that is not listed")
+	}
+	l.status.Channel = "50"
+	a.OnCall()
+	a.Render()
+	a.Tap(895, 73)
+	if a.screen != "messages" || a.room.ID != "50" {
+		t.Error("the posts of a listed channel stay closed")
+	}
+	a.move("call")
 	l.last()
 	touch(t, a, tr("Leave"))
 	if got := l.last(); got != "leave" || a.voice.call != nil || !shows(a, tr("Join and listen")) {

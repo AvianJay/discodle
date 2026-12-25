@@ -530,7 +530,9 @@ func (a *App) callView() {
 		kind = tr("Stage channel")
 	}
 	a.label(227, 111, 27, a.fit(v.atServer.Name+"  ·  "+kind, 27, 602), secondary)
-	a.tool("chat", 895, 73, 47, a.openVoiceChat)
+	if _, _, listed := a.roomNamed(v.at.ID); listed {
+		a.tool("chat", 895, 73, 47, a.openVoiceChat)
+	}
 	a.tool("settings", 1005, 73, 48, func() { a.move("voiceSet") })
 	a.fill(0, 145, Width, 2, light)
 
