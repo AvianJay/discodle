@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -229,16 +230,19 @@ func (c *Conn) hear(s sound, plain []byte) {
 	if user == "" {
 		return // The server will introduce them in a moment.
 	}
-	n, err := c.dave.Decrypt(godave.UserID(user), s.frame, plain)
-	if err != nil || n == 0 {
-		return
+	n := 0
+	if len(s.frame) > 0 {
+		var err error
+		if n, err = c.dave.Decrypt(godave.UserID(user), s.frame, plain); err != nil || n == 0 {
+			return
+		}
 	}
-	silent := n == 3 && plain[0] == 0xf8 && plain[1] == 0xff && plain[2] == 0xfe
 	c.mu.Lock()
 	if who = c.speakers[s.ssrc]; who != nil {
-		if silent {
-			who.last = time.Time{}
-		} else {
+		switch {
+		case n > 0 && n < len(silence), bytes.Equal(plain[:n], silence):
+			who.last = time.Time{} // This is how clients end a sentence.
+		case n > 0:
 			who.last = time.Now()
 		}
 		// Under the lock, so that nobody who left is brought back.

@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/ecdsa"
@@ -541,20 +542,36 @@ func (s *server) packet(b []byte, from *net.UDPAddr) {
 		return
 	}
 	s.relayed = append(s.relayed, body)
+	s.deliver(by, b[:headerSize], body)
+}
+
+// deliver sends a packet to everybody else. Like Discord's, it has an extension
+// whose elements are encrypted too.
+func (s *server) deliver(by *client, header, body []byte) {
+	head := append(bytes.Clone(header), 0xbe, 0xde, 0, 1)
+	head[0] |= 0x10
 	for _, c := range s.clients {
 		if c == by || c.aead == nil || c.addr == nil {
 			continue
 		}
-		// Like Discord, with an extension whose elements are encrypted too.
-		head := append([]byte(nil), b[:headerSize]...)
-		head[0] |= 0x10
-		head = append(head, 0xbe, 0xde, 0, 1)
 		c.count++
 		var nonce [24]byte
 		binary.BigEndian.PutUint32(nonce[:], c.count)
-		out := c.aead.Seal(append([]byte(nil), head...), nonce[:c.aead.NonceSize()], append([]byte{0x10, 0x85, 0, 0}, body...), head)
+		out := c.aead.Seal(bytes.Clone(head), nonce[:c.aead.NonceSize()], append([]byte{0x10, 0x85, 0, 0}, body...), head)
 		_, _ = s.sock.WriteToUDP(append(out, nonce[:4]...), c.addr)
 	}
+}
+
+// hollow sends a packet of nothing but padding in the name of a user, as their
+// client does to find out how much gets through.
+func (s *server) hollow(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by := s.clients[user]
+	padding := make([]byte, 200)
+	padding[len(padding)-1] = byte(len(padding))
+	head := binary.BigEndian.AppendUint32([]byte{0x80 | 0x20, opusType, 0, 1, 0, 0, 0, 0}, by.ssrc)
+	s.deliver(by, head, padding)
 }
 
 // ear remembers what a connection delivers.

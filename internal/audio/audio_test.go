@@ -3,6 +3,7 @@ package audio
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/tphakala/go-opus/opus"
@@ -160,7 +161,7 @@ func TestStreamHidesLosses(t *testing.T) {
 }
 
 func TestStreamLearnsTheDelay(t *testing.T) {
-	packets := speech(t, 1000, 9000)
+	packets := speech(t, 1400, 9000)
 	p := newPlayer(Format{16000, 1})
 	sent := 0
 	arrive := func(n int) {
@@ -184,7 +185,8 @@ func TestStreamLearnsTheDelay(t *testing.T) {
 		t.Errorf("%d holes after six seconds to learn", holes)
 	}
 	// Then it stays awake, and the delay comes down again.
-	for range 300 {
+	arrive(6)
+	for range 700 {
 		arrive(1)
 		p.play(2)
 	}
@@ -196,27 +198,116 @@ func TestStreamLearnsTheDelay(t *testing.T) {
 	}
 }
 
-func TestStreamCatchesUp(t *testing.T) {
-	packets := speech(t, 400, 9000)
+// Many networks hold everything up for a moment, every few seconds. That is
+// too seldom to notice within one of them, but must not cut a word each time.
+func TestStreamRemembersHoldUps(t *testing.T) {
+	packets := speech(t, 1500, 9000)
 	p := newPlayer(Format{16000, 1})
-	for i := range 100 {
-		p.m.Push(1, uint16(i), packets[i])
+	sent := 0
+	for i := range packets {
+		if i%150 < 145 {
+			for ; sent <= i; sent++ {
+				p.m.Push(1, uint16(sent), packets[sent])
+			}
+		}
 		p.play(2)
 	}
-	p.play(100) // One second without a network, then everything at once.
-	for i := 100; i < 150; i++ {
-		p.m.Push(1, uint16(i), packets[i])
+	if got := p.m.Trouble(); got.Dry > 2 || got.Lost+got.Late+got.Skipped > 0 {
+		t.Errorf("%+v in half a minute", got)
 	}
-	p.play(1)
-	if held := p.held(); held > 380 {
-		t.Errorf("%d ms behind after a break", held)
+}
+
+// After a break everything comes at once. It is worth hearing unless it is too
+// old, and then playback catches up.
+func TestStreamCatchesUp(t *testing.T) {
+	packets := speech(t, 500, 9000)
+	for _, gone := range []int{20, 50} {
+		p := newPlayer(Format{16000, 1})
+		sent := 0
+		say := func(n, chunks int) {
+			for range n {
+				p.m.Push(1, uint16(sent), packets[sent])
+				sent++
+				p.play(chunks)
+			}
+		}
+		say(100, 2)
+		p.play(2 * gone)
+		say(gone, 0)
+		p.play(1)
+		most := min(gone*20, firstDelay/ms+mostBehind/ms+40)
+		if held := p.held(); held < most-60 || held > most {
+			t.Errorf("%d ms held up: %d ms left to play", gone*20, held)
+		}
+		if got := p.m.Trouble(); got.Lost != 0 || got.Late != 0 || got.Skipped > 0 != (gone > 25) {
+			t.Errorf("%d ms held up: %+v", gone*20, got)
+		}
+		p.loud = nil
+		say(300, 2)
+		if held := p.held(); held > 100 {
+			t.Errorf("%d ms held up: %d ms behind six seconds later", gone*20, held)
+		}
+		if holes, _ := p.holes(); holes != 0 {
+			t.Errorf("%d ms held up: %d holes afterwards", gone*20, holes)
+		}
 	}
-	for i := 150; i < 400; i++ {
-		p.m.Push(1, uint16(i), packets[i])
-		p.play(2)
+}
+
+// Clients test how much gets through with packets that have no sound in them.
+// These use up numbers, but nothing is missing.
+func TestStreamPacketsWithoutSound(t *testing.T) {
+	packets := speech(t, 150, 9000)
+	with, without := newPlayer(Format{16000, 1}), newPlayer(Format{16000, 1})
+	seq := uint16(65400)
+	for i, b := range packets {
+		without.m.Push(1, uint16(i), b)
+		if i%10 == 4 {
+			with.m.Push(1, seq+1, b) // overtakes the one without sound
+			with.m.Push(1, seq, nil)
+			seq += 2
+		} else {
+			with.m.Push(1, seq, b)
+			seq++
+		}
+		for range i % 7 / 3 {
+			with.m.Push(1, seq, nil)
+			with.m.Push(1, seq, nil)
+			seq++
+		}
+		for range 2 {
+			with.play(1)
+			without.play(1)
+			if !slices.Equal(with.chunk, without.chunk) {
+				t.Fatalf("packet %d sounds different", i)
+			}
+		}
 	}
-	if held := p.held(); held > 100 {
-		t.Errorf("%d ms behind five seconds later", held)
+	if got := with.m.Trouble(); got != (Trouble{}) {
+		t.Errorf("%+v", got)
+	}
+	with.play(50)
+	with.m.Push(1, seq, nil)
+	with.m.Push(2, 1, nil)
+	if len(with.m.streams) != 1 || with.m.streams[0].active {
+		t.Error("a packet without sound began a sentence")
+	}
+}
+
+// A sentence ends with five coded silences or with a single packet that is cut
+// off after a byte or two. Either way nothing is made up to follow it.
+func TestStreamEndings(t *testing.T) {
+	packets := speech(t, 50, 9000)
+	for _, end := range [][][]byte{{stopped, stopped, stopped, stopped, stopped}, {{0xf8}}, {{0x78, 0xff}}} {
+		p := newPlayer(Format{16000, 1})
+		for i, b := range append(slices.Clone(packets), end...) {
+			p.m.Push(1, uint16(i), b)
+			p.play(2)
+		}
+		p.play(20)
+		_, heard := p.holes()
+		if got := p.m.Trouble(); heard < 98 || heard > 104 || got != (Trouble{}) || p.m.streams[0].active {
+			t.Errorf("% x: %d chunks heard, %+v", end[0], heard, got)
+		}
 	}
 }
 

@@ -32,7 +32,8 @@ type Ticket struct {
 	Server          string // the guild, or the channel itself in a private call
 }
 
-// Sink takes what the others say. A number stands for one speaker.
+// Sink takes what the others say. A number stands for one speaker. An empty
+// packet has a place in the order, but no sound in it.
 type Sink interface {
 	Push(id uint32, seq uint16, packet []byte)
 	Drop(id uint32)
@@ -540,6 +541,7 @@ func (c *Conn) handle(ctx context.Context, m message) error {
 	if !binaryOnly && len(m.data) > 0 && m.op != opReady && json.Unmarshal(m.data, &d) != nil {
 		return nil // Something new. It cannot be what this app waits for.
 	}
+	began := time.Now()
 	switch m.op {
 	case opReady:
 		return c.open(ctx, m.data)
@@ -578,7 +580,7 @@ func (c *Conn) handle(ctx context.Context, m message) error {
 		return nil
 	}
 	if m.op >= opPrepareTransition {
-		c.trace("DAVE message " + strconv.Itoa(m.op))
+		c.trace("DAVE message " + strconv.Itoa(m.op) + ", " + strconv.Itoa(int(time.Since(began).Milliseconds())) + " ms")
 		if c.opt.Changed != nil {
 			c.opt.Changed() // Info says whether the call is private.
 		}

@@ -82,7 +82,7 @@ type incoming struct {
 type sound struct {
 	ssrc  uint32
 	seq   uint16
-	frame []byte
+	frame []byte // empty in a packet that only tests how much gets through
 }
 
 // open decrypts a packet in place. It returns false for anything that is not
@@ -119,7 +119,7 @@ func (in *incoming) open(b []byte) (s sound, ok bool) {
 		}
 		plain = plain[:len(plain)-padding]
 	}
-	return sound{binary.BigEndian.Uint32(b[8:]), binary.BigEndian.Uint16(b[2:]), plain}, len(plain) > 0
+	return sound{binary.BigEndian.Uint32(b[8:]), binary.BigEndian.Uint16(b[2:]), plain}, true
 }
 
 const (

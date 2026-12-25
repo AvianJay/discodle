@@ -27,8 +27,22 @@ type speaker struct {
 	*stream
 }
 
-// Trouble counts packets that did not make it into the sound as they should.
-type Trouble struct{ Lost, Late, Cut int }
+// Trouble counts what is wrong with the voices compared to how they were sent.
+type Trouble struct {
+	Lost    int // packets that never came
+	Late    int // packets that came after their turn
+	Dry     int // times a voice broke off, since nothing had come in time
+	Skipped int // packets left out after a break in the network
+	Cut     int // tiny pieces cut out to catch up
+}
+
+func (t *Trouble) add(o Trouble) {
+	t.Lost += o.Lost
+	t.Late += o.Late
+	t.Dry += o.Dry
+	t.Skipped += o.Skipped
+	t.Cut += o.Cut
+}
 
 func NewMixer() *Mixer { return &Mixer{volume: unity, squeeze: unity} }
 
@@ -45,15 +59,9 @@ func (m *Mixer) Use(f Format) {
 
 func (m *Mixer) clear() {
 	for _, s := range m.streams {
-		m.note(s.stream)
+		m.trouble.add(s.trouble)
 	}
 	m.streams = nil
-}
-
-func (m *Mixer) note(s *stream) {
-	m.trouble.Lost += s.lost
-	m.trouble.Late += s.late
-	m.trouble.Cut += s.cut
 }
 
 // gain follows the ear: half way down the scale sounds about half as loud.
@@ -78,7 +86,8 @@ func (m *Mixer) Deafen(on bool) {
 	}
 }
 
-// Push takes a packet of the speaker with this number. The data is copied.
+// Push takes a packet of the speaker with this number. The data is copied. An
+// empty packet says that this one is not lost, but has no sound in it.
 func (m *Mixer) Push(id uint32, seq uint16, packet []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -114,7 +123,7 @@ func (m *Mixer) Drop(id uint32) {
 	defer m.mu.Unlock()
 	for i, s := range m.streams {
 		if s.id == id {
-			m.note(s.stream)
+			m.trouble.add(s.trouble)
 			m.streams = append(m.streams[:i:i], m.streams[i+1:]...)
 			return
 		}
@@ -127,9 +136,7 @@ func (m *Mixer) Trouble() Trouble {
 	defer m.mu.Unlock()
 	t := m.trouble
 	for _, s := range m.streams {
-		t.Lost += s.lost
-		t.Late += s.late
-		t.Cut += s.cut
+		t.add(s.trouble)
 	}
 	return t
 }

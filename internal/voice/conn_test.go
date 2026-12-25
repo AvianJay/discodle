@@ -191,6 +191,35 @@ func TestSentenceEndsWithSilence(t *testing.T) {
 	}
 }
 
+// Some packets only fill the line, and some sentences end with a frame that is
+// cut off. Neither is somebody speaking.
+func TestPacketsWithoutSound(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, 1)
+	a, b := s.join(t, "1001"), s.join(t, "1002")
+	private(t, 1, a, b)
+	id := s.ssrcOf("1001")
+	speaks := func() bool {
+		b.Conn.mu.Lock()
+		defer b.Conn.mu.Unlock()
+		return !b.speakers[id].last.IsZero()
+	}
+	a.say(t, s, "one sentence", b)
+	if !speaks() {
+		t.Error("not marked as speaking")
+	}
+	a.Send([]byte{0xf8})
+	eventually(t, "the last frame", func() bool { return b.heard(id, "\xf8") > 0 })
+	if speaks() {
+		t.Error("still marked after the last frame")
+	}
+	s.hollow("1001")
+	eventually(t, "a packet of padding", func() bool { return b.heard(id, "") > 0 })
+	if speaks() {
+		t.Error("padding counts as speech")
+	}
+}
+
 func TestResume(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, 1)
@@ -368,6 +397,13 @@ func TestPacketsAreChecked(t *testing.T) {
 		body := aead.Seal(bytes.Clone(head), nonce, []byte("\x10\x7f\x00\x00sound\x00\x00\x03"), head)
 		if s, ok := in.open(append(body, 0, 0, 0, 0)); !ok || string(s.frame) != "sound" || s.ssrc != 3 {
 			t.Errorf("%s: %+v %v", mode, s, ok)
+		}
+		// Nothing but padding, and more of that than there is.
+		for text, fine := range map[string]bool{"\x10\x7f\x00\x00\x00\x00\x03": true, "\x10\x7f\x00\x00\x00\x00\x04": false} {
+			body = aead.Seal(bytes.Clone(head), nonce, []byte(text), head)
+			if s, ok := in.open(append(body, 0, 0, 0, 0)); ok != fine || len(s.frame) != 0 {
+				t.Errorf("%s: padding of %d: %+v %v", mode, text[len(text)-1], s, ok)
+			}
 		}
 		// An extension longer than the packet.
 		head[len(head)-1] = 200
