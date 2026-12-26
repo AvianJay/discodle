@@ -335,6 +335,29 @@ func TestBookmarkReconciliation(t *testing.T) {
 	}
 }
 
+func TestLiveBookmarkDeletion(t *testing.T) {
+	a := shelfApp(t)
+	a.offline = false
+	social(a)
+	localLive(t, a)
+	a.live.connected = true
+	a.markPost(client.Message{ID: "7", Content: "Outside the latest page"})
+	a.openShelf()
+	a.shelfTab(savedTab)
+	a.openShelfRow(a.matches()[0].passage)
+	e := client.LiveEvent{Kind: "MESSAGE_DELETE", MessageID: "7", ChannelID: "41", GuildID: "20"}
+	a.OnLive(e, true)
+	if len(a.db.Bookmarks) != 1 {
+		t.Fatal("wrong room")
+	}
+	e.ChannelID = "40"
+	a.OnLive(e, true)
+	if !a.FlushLive() || len(a.db.Bookmarks) != 0 || a.screen != "shelf" || a.shelf.selected.Text != "" ||
+		len(a.matches()) != 0 || a.busy != "" {
+		t.Fatal("kept a deleted excerpt or requested another page")
+	}
+}
+
 func TestShelfDirectoryAndDrafts(t *testing.T) {
 	a := shelfApp(t)
 	a.writeNew("")

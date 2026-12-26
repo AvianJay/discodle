@@ -139,6 +139,15 @@ func (l *library) bookmark(channel, id string) int {
 	return slices.IndexFunc(l.Bookmarks, func(p passage) bool { return p.Channel == channel && p.ID == id })
 }
 
+func (l *library) unmark(channel, id string) bool {
+	i := l.bookmark(channel, id)
+	if i < 0 {
+		return false
+	}
+	l.Bookmarks = slices.Delete(l.Bookmarks, i, i+1)
+	return true
+}
+
 func (a *App) bookmarkIcon(channel, id string) string {
 	if a.db.bookmark(channel, id) >= 0 {
 		return "marked"
@@ -156,9 +165,8 @@ func (a *App) toggleBookmark(p passage) {
 	if p.ID == "" || p.Channel == "" {
 		return
 	}
-	switch i := a.db.bookmark(p.Channel, p.ID); {
-	case i >= 0:
-		a.db.Bookmarks = slices.Delete(a.db.Bookmarks, i, i+1)
+	switch {
+	case a.db.unmark(p.Channel, p.ID):
 		a.notice = "Bookmark removed."
 	case len(a.db.Bookmarks) >= maxBookmarks:
 		a.notice = trf("Limit: %d bookmarks. Remove one first.", maxBookmarks)

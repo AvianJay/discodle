@@ -19,6 +19,7 @@ type savedDraft struct {
 	Author         string  `json:",omitempty"`
 	AuthorID       string  `json:",omitempty"`
 	Labels         []stand `json:",omitempty"`
+	Uncertain      bool    `json:",omitempty"`
 }
 
 const maxDrafts = 16
@@ -94,7 +95,8 @@ func (a *App) putDraft(replace bool) bool {
 		return false
 	}
 	d := savedDraft{Channel: id, Place: clip(chatName(a.server, a.room), 300),
-		Before: a.draft, After: a.tail, At: time.Now(), Reply: a.reply}
+		Before: a.draft, After: a.tail, At: time.Now(), Reply: a.reply,
+		Uncertain: a.uncertain || a.task != nil && a.task.kind == writes}
 	if d.Reply != "" {
 		d.Author, d.AuthorID = clip(a.selected.Author.Display(), 160), a.selected.Author.ID
 	}
@@ -116,6 +118,7 @@ func (a *App) resumeDraft(reply string) {
 		return
 	}
 	a.draft, a.tail, a.labels = d.Before, d.After, slices.Clone(d.Labels)
+	a.uncertain = d.Uncertain
 	if reply != "" || d.Reply == "" {
 		return // An explicit tap on a reply arrow chooses the new target.
 	}
@@ -132,6 +135,7 @@ func (a *App) resumeDraft(reply string) {
 	}
 	// Don't silently turn a reply into a stand-alone message. Sending still
 	// requires the original to exist. The × beside the name removes the link.
+	a.noOriginal = true
 	a.selected = client.Message{ID: d.Reply, Author: client.User{ID: d.AuthorID, Username: d.Author}}
 }
 

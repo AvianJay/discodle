@@ -224,6 +224,9 @@ func (a *App) changed() {
 	case "phrase":
 		a.phrases.removing = false
 	case "draft":
+		if a.draft+a.tail == "" {
+			a.uncertain = false
+		}
 		a.written()
 	case "argument":
 		a.pickPage, a.command.advice = 0, nil

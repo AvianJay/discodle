@@ -92,6 +92,26 @@ func TestDraftSendOutcomes(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedDraft(t *testing.T) {
+	a := sample(t)
+	a.selected = a.book().Messages[0]
+	a.writeNew(a.selected.ID)
+	a.add("Maybe already sent")
+	s := newStuck(a)
+	a.post()
+	s.expect(t, "POST /api/v10/channels/40/messages")
+	a.stopWaiting()
+	late(t, a)
+	a.closeCompose()
+	a.book().Messages = nil
+	a.writeNew("")
+	if a.notice != sendUncertain || a.reply != "101" || !a.noOriginal ||
+		!shows(a, tr("The original message is not cached.")) {
+		t.Fatal("an uncertain send looked safe to retry, or lost the reply target")
+	}
+	s.quiet(t)
+}
+
 func TestDraftCapacity(t *testing.T) {
 	a := sample(t)
 	for i := range maxDrafts + 1 {

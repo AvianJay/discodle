@@ -94,10 +94,12 @@ var zhTW = catalog{
 	"This message is no longer in the local copy.":               "本機副本中已沒有這則訊息了。",
 
 	// Drafts and quick replies
-	"Draft":               "草稿",
-	"Drafts":              "草稿",
-	"Discard":             "捨棄",
-	"Discard this draft?": "要捨棄這份草稿嗎？",
+	"Send uncertain":                      "不確定是否已送出",
+	"The original message is not cached.": "原訊息不在快取中。",
+	"Draft":                               "草稿",
+	"Drafts":                              "草稿",
+	"Discard":                             "捨棄",
+	"Discard this draft?":                 "要捨棄這份草稿嗎？",
 	"Only the unsent text in this conversation will be removed.": "只會清除這段對話中還沒送出的文字。",
 	"Replace":                   "取代",
 	"Replace the oldest draft?": "要取代最舊的草稿嗎？",

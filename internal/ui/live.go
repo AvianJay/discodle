@@ -322,6 +322,20 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 		if e.ChannelID == "" || !strings.HasPrefix(e.Kind, "MESSAGE_") {
 			return false
 		}
+		// A single confirmed deletion can name a bookmark much older than
+		// the next history window. Do not guess IDs on a bulk deletion.
+		if e.Kind == "MESSAGE_DELETE" && e.MessageID != "" && a.db.unmark(e.ChannelID, e.MessageID) {
+			a.planLiveSave()
+			if a.shelf.tab == savedTab {
+				a.shelf.rows = nil
+				if a.screen == "excerpt" && a.shelf.selected.Channel == e.ChannelID && a.shelf.selected.ID == e.MessageID {
+					a.shelf.selected = passage{}
+					a.move("shelf")
+					a.notice = "Message deleted."
+				}
+				s.alert = true
+			}
+		}
 		if m := e.NewMessage; m != nil && isPrivate(*m) {
 			if e.ChannelID == a.room.ID && a.receive(*m) {
 				s.alert = s.alert || a.latest()

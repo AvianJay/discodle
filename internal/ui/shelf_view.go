@@ -178,10 +178,7 @@ func (a *App) drawShelfRow(p passage, y, h int, terms []string) {
 		}
 	case s.tab == draftsTab:
 		a.icon("edit", 82, y+h/2, 48, black)
-		title, sub = p.Place, tr("Unsent message")
-		if p.Author != "" {
-			sub = trf("Replying to %s", p.Author)
-		}
+		title, sub = p.Place, a.draftTitle(p)
 	default:
 		// A local portrait, never a new CDN request while filtering.
 		a.avatar(client.User{ID: p.UserID, Name: p.Author}, margin, y+19, 78)
@@ -212,6 +209,16 @@ func (a *App) drawShelfRow(p passage, y, h int, terms []string) {
 		}
 	}
 	a.hit(margin-12, y+2, w+12, h-4, func() { a.openShelfRow(p) })
+}
+
+func (a *App) draftTitle(p passage) string {
+	if d := a.draftFor(p.Channel); d != nil && d.Uncertain {
+		return tr("Send uncertain")
+	}
+	if p.Author != "" {
+		return trf("Replying to %s", p.Author)
+	}
+	return tr("Unsent message")
 }
 
 // Keep short sentences intact. For a match past the end of the first line,
@@ -272,10 +279,7 @@ func (a *App) excerptView() {
 	draft := s.tab == draftsTab
 	title, heading, remove := tr("Bookmark"), p.Author, tr("Remove bookmark")
 	if draft {
-		title, heading, remove = tr("Draft"), tr("Unsent message"), tr("Discard draft")
-		if p.Author != "" {
-			heading = trf("Replying to %s", p.Author)
-		}
+		title, heading, remove = tr("Draft"), a.draftTitle(p), tr("Discard draft")
 	}
 	a.top(title, "", func() { s.selected = passage{}; a.move("shelf") }, nil)
 	a.text(margin, 226, -38, a.fit(heading, -38, 647))

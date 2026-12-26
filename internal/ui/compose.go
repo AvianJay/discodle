@@ -25,6 +25,8 @@ type composer struct {
 	found       memberSearch
 	confirmDrop bool
 	replaceOld  bool
+	uncertain   bool // a previous send of this draft may have succeeded
+	noOriginal  bool // the reply target is no longer in the local history
 }
 
 // stand is a readable name in the text and the mention it stands for. It
@@ -61,6 +63,9 @@ func (a *App) writeNew(reply string) {
 	a.resumeDraft(reply)
 	a.move("compose")
 	a.edit("draft")
+	if a.uncertain {
+		a.notice = sendUncertain
+	}
 }
 
 func (a *App) mentionTo(u client.User) {
@@ -178,6 +183,7 @@ func (a *App) post() {
 			if e != nil {
 				a.fail(e)
 				if e == client.ErrOffline {
+					a.uncertain = true
 					a.notice = sendUncertain
 				}
 				return
@@ -435,6 +441,10 @@ func (a *App) about(y int) {
 
 // context shows the post that is answered or changed, or else the latest one.
 func (a *App) context() {
+	if a.reply != "" && a.noOriginal {
+		a.center(536, 305, 31, tr("The original message is not cached."), secondary)
+		return
+	}
 	h := a.book()
 	if len(h.Messages) == 0 {
 		return

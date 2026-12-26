@@ -174,6 +174,9 @@ func (a *App) stopWaiting() {
 	case t.kind == writes:
 		a.drop()
 		a.notice = t.doubt
+		if a.screen == "compose" && a.editing == "" {
+			a.uncertain = true
+		}
 	}
 }
 

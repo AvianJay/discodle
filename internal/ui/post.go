@@ -188,7 +188,7 @@ func (a *App) removePost(id string) {
 	gone := func(m client.Message) bool { return m.ID == id }
 	a.each(func(list *[]client.Message) { *list = slices.DeleteFunc(*list, gone) })
 	a.unlistPin(id)
-	a.db.Bookmarks = slices.DeleteFunc(a.db.Bookmarks, func(p passage) bool { return p.Channel == a.room.ID && p.ID == id })
+	a.db.unmark(a.room.ID, id)
 	if a.jump.id == id {
 		a.clearJump()
 	}
