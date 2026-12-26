@@ -30,6 +30,11 @@ var zhTW = catalog{
 	"Stop waiting":        "停止等待",
 	"Text limit reached.": "已達字數上限。",
 
+	// Image preview
+	"Fit":                                  "全圖",
+	"Tap a spot to zoom in.":               "點圖片要放大的位置。",
+	"Tap to center. Tap the scale to fit.": "點圖片移動中心，點倍率還原。",
+
 	// Reactions
 	"Underlined emoji are yours.": "有底線的是你加過的反應。",
 	"Reactions":                   "表情反應",

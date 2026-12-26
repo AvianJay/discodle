@@ -207,6 +207,7 @@ type App struct {
 	cursors                     []string
 	selected                    client.Message
 	photo                       *image.Gray
+	zoom                        photoZoom
 	imageFrom                   string
 	notice, busy                string
 	offline, hidden, quit, full bool
@@ -466,7 +467,7 @@ func (a *App) resetViews() {
 	a.interactionState = interactionState{}
 	a.modalValue, a.mediaTitle = "", ""
 	a.revealed = false
-	a.photo = nil
+	a.photo, a.zoom = nil, photoZoom{}
 	a.archive, a.cursors = nil, nil
 	a.composer, a.sheet, a.command = composer{}, sheetState{}, commandState{}
 	a.sessionDrafts, a.phrases = nil, phraseState{}
@@ -858,7 +859,7 @@ func (a *App) previewMedia(attachment client.Attachment, title string) {
 				a.fail(err)
 				return
 			}
-			a.photo = im
+			a.photo, a.zoom = im, photoZoom{}
 			a.pics.put("media:"+attachment.URL, smallImage(im, 128))
 			a.mediaTitle = title
 			a.move("photo")

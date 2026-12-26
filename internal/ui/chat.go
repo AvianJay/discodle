@@ -2,13 +2,10 @@ package ui
 
 import (
 	"fmt"
-	"image"
-	"image/draw"
 	"slices"
 	"time"
 
 	"discodle/internal/client"
-	xdraw "golang.org/x/image/draw"
 )
 
 const (
@@ -407,15 +404,4 @@ func (a *App) messageField() {
 	a.icon("smile", 968, 1363, 52, secondary)
 	a.hit(917, 1303, 125, 120, func() { a.writeNew(""); a.keyboard = "emoji" })
 	a.hit(x-8, 1303, 925-x, 120, func() { a.writeNew("") })
-}
-func (a *App) preview() {
-	a.top(a.mediaTitle, "sync", func() { a.photo = nil; a.move(a.imageFrom); a.full = true }, func() { a.full = true })
-	b := a.photo.Bounds()
-	w, h := space, max(1, space*b.Dy()/b.Dx())
-	if h > 1200 {
-		w = max(1, 1200*b.Dx()/b.Dy())
-		h = 1200
-	}
-	x, y := (Width-w)/2, 186+(1200-h)/2
-	xdraw.NearestNeighbor.Scale(a.Gray, image.Rect(x, y, x+w, y+h), a.photo, b, draw.Src, nil)
 }
