@@ -26,7 +26,7 @@ import (
 
 const api = "https://discord.com/api/v10"
 const Batch = 20
-const Version = "0.5.0"
+const Version = "0.6.0"
 const Agent = "Discodle/" + Version + " (Kindle; unofficial personal client)"
 
 // Report this app's own Gateway identity throughout the anonymous sign-in

@@ -1,6 +1,6 @@
 # Discodle 對話工具｜繁體中文快速上手
 
-這是 Paperwhite 4 的開發測試版，整合對話工具、藍牙語音與[背景記憶體優化](idle.md)。尚未正式發行，套件版本仍為 0.5.0。請勿只依版本號判斷是否為本次測試版。
+Discodle 0.6.0 適用於 Paperwhite 4，新增對話工具，並改善藍牙耳機切換與[背景記憶體使用量](idle.md)。
 
 ## 第一次打開
 
@@ -38,6 +38,8 @@
 
 沒有開啟「離線儲存」時，關閉程式後會清除書籤、草稿和自訂回覆。開啟後，書籤、常用回覆和偏好設定會留在加密副本。**草稿預設仍不寫入磁碟**，要另外開啟「離線儲存草稿」。關閉這個選項後，草稿只保留到本次使用結束。清除快取不會清除書籤和草稿。舊版程式重新儲存時可能會遺失這些新欄位。螢幕截圖是另外存放的未加密檔案。
 
-測試版使用 [README 的 USB 安裝方式](../README.md#install)，需要已安裝 KPM 的相容裝置。先完全關閉 Discodle，再將同一份 ZIP 中的 `discodle.kpkg` 放在 Kindle USB 根目錄，`documents/Install-Discodle.sh` 放進原有的 `documents` 資料夾。安全退出 USB 後，點「Install Discodle」會驗證套件並直接安裝。請勿混用其他版本的安裝檔。
+**KPM 更新：** 如果已加入 AvianJay 套件庫，請先完全關閉 Discodle，再於 Kindle 搜尋列輸入 `;kpm install discodle`。更新後可在設定頁底部確認版本為 **0.6.0**。
+
+**USB 安裝：** 需要已安裝 KPM 的相容裝置。先完全關閉 Discodle，再將 `Discodle-PW4-0.6.0.zip` 中的 `discodle.kpkg` 放在 Kindle USB 根目錄，`documents/Install-Discodle.sh` 放進原有的 `documents` 資料夾。安全退出 USB 後，點「Install Discodle」會驗證套件並直接安裝。請勿混用其他版本的安裝檔。詳見 [README](../README.md#install)。
 
 這是非官方用戶端，使用個人帳號有停權風險。請勿分享登入資料、加密副本或含私人訊息的截圖。對話工具已在實體 Paperwhite 4 上用模擬資料測試，沒有使用真實 Discord 帳號。滑動翻頁也測過模擬觸控事件，實際手指操作仍待確認。

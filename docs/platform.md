@@ -150,7 +150,7 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    the marks for speakers, **Mute**, push-to-talk, the button of the headset
    and the volume. Switch the microphone on and off, and the headphones off
    and on, during the call, and change to other headphones in the list if there
-   are any. Measure how long each of these takes: since 0.5.0 the headphones stay
+   are any. Measure how long each of these takes: in 0.6.0 the headphones stay
    connected for the whole call. Four switches passed on a PW4 with a
    [local audio probe](voice.md#verification), not yet in a live Discord call.
    Read a text channel meanwhile and look for gaps in
@@ -160,7 +160,7 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
 11. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.
-12. Chat tools preview: disconnect Wi-Fi, search across previously opened
+12. Chat tools (0.6.0): disconnect Wi-Fi, search across previously opened
    conversations with Zhuyin, jump to a result and a quoted original, then
    return. Check the largest text with a voice bar and try horizontal swipes,
    including short drags, two-finger screenshots and a held microphone.

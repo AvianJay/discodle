@@ -1,14 +1,14 @@
-# Discodle 0.5.0 · Paperwhite 4
+# Discodle 0.6.0 · Paperwhite 4
 
 Standalone unofficial Discord client for the jailbroken **Kindle Paperwhite 10th generation (2018, PW4)**. KPM installs the ARMv7 program, fonts, Zhuyin dictionary and a **Discodle** Library tile. KUALA is optional. No KOReader, bot, browser or companion server is needed; a link opens in the Kindle's own browser only when you ask.
 
 **Prototype status:** A user confirmed sign-in on a Kindle with 0.3.3 and working manual sync with 0.3.4. The reader reported `READY size` on 0.3.5. Version 0.3.6 streams large Gateway snapshots instead of buffering them in full. Live delivery for that account still needs a physical check. Version 0.3.7 hands links to the Kindle browser and returns; a user confirmed opening a link from a real message and coming back on a PW4 with firmware 5.17.1.0.3. Version 0.3.8 adds notifications for direct messages and mentions while the reader is open. The banner was tried on a PW4 with a made-up message only: no real account has received one yet, and whether Discord delivers a mention from a large server the reader has not opened is unconfirmed. Version 0.3.9 adds screenshots and a picture button; a user confirmed taking a screenshot and sending a picture with the installed release on the same PW4. Version 0.4.0 adds the features listed under [New in 0.4.0](#new-in-040); they ran against scripted responses only and still need a check on a Kindle and with a real account. Version 0.5.0 adds experimental [voice channels](#voice-channels-experimental); a user had a normal conversation through a Bluetooth headset on the same PW4, with a build of the same code. Battery use and physical panel refresh remain unmeasured.
 
-## After 0.5.0 · development preview
+## New in 0.6.0
 
 [繁體中文快速上手](docs/chat-tools-zh-TW.md)
 
-This preview combines chat tools, the [Bluetooth changes](#voice-channels-experimental) and [lower memory use while covered](docs/idle.md). **Not a published release.** The repository installation command below still gets the published build. For this preview use the matching USB package and installer together. The numeric package version is still 0.5.0.
+Already using the AvianJay repository? Exit Discodle and enter `;kpm install discodle` in Kindle search. For USB installation, use the package and installer from the same `Discodle-PW4-0.6.0.zip`. See [Install](#install).
 
 - **Chat library / 對話書架**: tap the bookmark beside the directory search box for recent conversations, or the magnifier at the top of a chat to search just that conversation. **All chats** searches the cached conversations together. Try `@Robin map`, `#reading-room` or `2026-06-06`. Words can match in any order. Filter by links, files, mentions or your own posts. The query stays on the Kindle; it never requests more history.
 - **Find your place**: tap a result to highlight the post and hold the page still. Tap a long post to see the matching text. **Back to results** restores your search. Tap a reply's quote to jump to a cached original in that chat, then **Back to reply**. Turning the page or syncing ends the jump.
@@ -17,6 +17,8 @@ This preview combines chat tools, the [Bluetooth changes](#voice-channels-experi
 - **Quick replies / 常用回覆**: tap the lightning bolt in the editor. Choose a phrase to insert it at the caret, then review before sending. Use **+** to add up to 12 personal replies (240 UTF-16 units each), or the pencil to edit or remove one.
 - **Reactions**: the smiley with a **+** opens 160 emoji. Choose one, then confirm adding or removing it. To change one of the five quick reactions instead, tap the shortcut to replace. This only changes the shortcut; underlined emoji are your existing reactions.
 - **Reading & drafts / 閱讀與草稿**: the gear in the Chat library or **Settings → Chat** leads to four text sizes, swipe controls and draft storage. Swipe left across the page to advance (older messages in a chat), right to go back. The arrows still work. Tap an image preview to magnify a spot, tap again to center it, use **− / +** up to 4×, and tap the scale to fit.
+- **[Bluetooth audio](#voice-channels-experimental)**: choose a paired headset and switch between listening and talking without reconnecting it each time.
+- **[Lower memory use](docs/idle.md)**: after five seconds in the background, Discodle releases drawing buffers and cached layouts while keeping your place and draft. Live updates and calls still stop when the window is covered.
 
 **Privacy:** without offline storage, these local items disappear on exit. With offline storage, bookmarks, quick replies and preferences are part of the encrypted copy. **Drafts still disappear on exit unless you separately enable Save drafts offline.** Turning it off removes drafts from the encrypted copy but keeps them for this session. Clearing cached messages leaves these items alone. Older versions do not understand the extra fields and may drop them on save.
 
@@ -45,7 +47,7 @@ Discodle can join a **voice channel** and play it through Bluetooth headphones, 
 - **Mute**, **Deafen**, volume, voice detection or a button to hold, and a bar with the call while you read a text channel.
 - Leaving or covering Discodle ends the call and closes the microphone. Nothing that is said is stored.
 
-**New since 0.5.0:** one connection for listening and talking, and the list of headphones. In a [local test on a PW4](docs/voice.md#verification), opening the first audio stream took about ten seconds. All four subsequent switches took less than a second on that headset. This was not a live Discord call. Version 0.5.0 uses the Kindle's player for listening and takes up to 17 seconds to turn the microphone on.
+**New in 0.6.0:** one connection for listening and talking, and the list of headphones. In a [local test on a PW4](docs/voice.md#verification), opening the first audio stream took about ten seconds. All four subsequent switches took less than a second on that headset. This was not a live Discord call. Version 0.5.0 uses the Kindle's player for listening and takes up to 17 seconds to turn the microphone on.
 
 **Status of 0.5.0:** joining, staying in and leaving a real channel and coming back after a network loss worked on a PW4. Its owner has had a normal conversation with it, through a Bluetooth headset and its microphone. This was one call with one headset; its delay and sound quality were not measured. During development the Kindle stopped reacting once in a call, and restarted by itself once. The cause of the restart is fixed; that of the other was not found. If the screen no longer reacts, hold the power button for 40 seconds. See [what was checked, how it works and what it does to the Kindle](docs/voice.md).
 

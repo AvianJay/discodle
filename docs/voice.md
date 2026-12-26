@@ -2,7 +2,7 @@
 
 Discodle can join a Discord voice channel by itself and play it through Bluetooth headphones. On a Kindle with a suitable Bluetooth chip it can also use the microphone of a headset. No phone, bot or companion server takes part. This is new and has been tried on one device only, a Paperwhite 4 with firmware 5.17.1.0.3.
 
-**Changed after 0.5.0:** Discodle now connects the headphones itself from the moment it joins a channel, and keeps them until the call ends. In 0.5.0 it did so only for the microphone, and changing between listening and talking took up to 17 seconds. The new way has been [tested locally on a PW4 with one real headset](#verification) and in a virtual machine. The live Discord calls below used 0.5.0 or earlier.
+**Changed in 0.6.0:** Discodle now connects the headphones itself from the moment it joins a channel, and keeps them until the call ends. In 0.5.0 it did so only for the microphone, and changing between listening and talking took up to 17 seconds. The new way has been [tested locally on a PW4 with one real headset](#verification) and in a virtual machine. The live Discord calls below used 0.5.0 or earlier.
 
 **What has been shown so far, and how:**
 
