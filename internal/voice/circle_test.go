@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,16 +208,44 @@ func TestEncryptionGoesAndComes(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, 1)
 	a, b := s.join(t, "1001"), s.join(t, "1002")
+	// say waits for delivery, not for the relay to stop. By the time the
+	// test runs again either sender may have added trailing silence. Check
+	// both test phrases over this exchange, never just the last packet.
+	exchange := func(first, second string, readable bool) {
+		t.Helper()
+		var start int
+		s.with(func() { start = len(s.relayed) })
+		a.say(t, s, first, b)
+		b.say(t, s, second, a)
+		s.with(func() {
+			packets := s.relayed[start:]
+			if len(packets) < 2 {
+				t.Error("incomplete relay capture")
+			}
+			for _, text := range []string{first, second} {
+				seen := slices.ContainsFunc(packets, func(body []byte) bool { return bytes.Contains(body, []byte(text)) })
+				if seen != readable {
+					t.Errorf("relay visibility for %q: got %t, want %t", text, seen, readable)
+				}
+			}
+		})
+	}
 	private(t, 1, a, b)
 	s.change(0)
-	eventually(t, "it is not private any more", func() bool { return !a.Info().Private && !b.Info().Private })
-	a.say(t, s, "for everybody", b)
-	b.say(t, s, "to read", a)
-	s.with(func() {
-		if n := len(s.relayed); !bytes.Contains(s.relayed[n-1], []byte("to read")) {
-			t.Error("still encrypted")
+	// The public indicator goes out at preparation time, before the mock
+	// server has finished the transition. Wait for both senders as well.
+	for _, m := range []*member{a, b} {
+		eventually(t, "the transition finished", func() bool {
+			k := &m.dave.keyring
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			return k.plain
+		})
+		if m.Info().Private {
+			t.Error("still marked private")
 		}
-	})
+	}
+	exchange("for everybody", "to read", true)
 	if a.Info().State != Connected {
 		t.Error("the call was interrupted")
 	}
@@ -234,13 +263,7 @@ func TestEncryptionGoesAndComes(t *testing.T) {
 		keys.mu.Unlock()
 	}
 	private(t, 1, a, b)
-	a.say(t, s, "among us", b)
-	b.say(t, s, "again", a)
-	s.with(func() {
-		if n := len(s.relayed); bytes.Contains(s.relayed[n-1], []byte("again")) {
-			t.Error("not encrypted")
-		}
-	})
+	exchange("among us", "again", false)
 	s.fine(t)
 }
 
