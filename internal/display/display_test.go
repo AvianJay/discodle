@@ -108,6 +108,46 @@ func TestMaxRequestSize(t *testing.T) {
 	}
 }
 
+func TestTrimCanvas(t *testing.T) {
+	const width, height = 55, 43
+	screen := &x.ScreenInfo{WidthInPixels: width, HeightInPixels: height, RootDepth: 24,
+		AllowedDepths: []x.DepthInfo{{Visuals: []x.VisualInfo{{Class: x.VisualClassTrueColor}}}}}
+	info := &x.SetupInfo{MaximumRequestLength: 64,
+		PixmapFormats: []x.Format{{Depth: 24, BitsPerPixel: 32, ScanlinePad: 32}}}
+	c, err := newCanvas(nil, info, screen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Window{canvas: c}
+	img := image.NewGray(image.Rect(0, 0, width, height))
+	draw := func(want int) {
+		t.Helper()
+		sent := 0
+		err := w.canvas.draw(img, false, func(r image.Rectangle, b []byte) {
+			if len(b)+24 > 4*int(info.MaximumRequestLength) {
+				t.Fatal("forgot server request limit")
+			}
+			sent += r.Dx() * r.Dy()
+		})
+		if err != nil || sent != want {
+			t.Fatalf("uploaded %d pixels, want %d; error %v", sent, want, err)
+		}
+	}
+	draw(width * height)
+	w.Trim()
+	draw(0) // Not covered.
+	for range 3 {
+		w.visibility(true)
+		w.Trim()
+		if w.canvas.prev != nil || w.canvas.scratch != nil {
+			t.Fatal("retained display surfaces while hidden")
+		}
+		w.visibility(false)
+		draw(width * height)
+		draw(0)
+	}
+}
+
 func TestEvents(t *testing.T) {
 	w := Window{id: 1, protocols: 2, deleteWin: 3, canvas: canvas{width: 50, height: 50}}
 	check := func(raw xgb.Event, want string) {

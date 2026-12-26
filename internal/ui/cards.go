@@ -10,10 +10,11 @@ import (
 // The feed uses a short measured version of the detail document. A single
 // large card cannot crowd out the navigation strip or be split mid-control.
 type chatLine struct {
-	body    []mdRow
-	card    *peek
-	hasBar  bool
-	whisper bool // only this account can see the post
+	body     []mdRow
+	card     *peek
+	hasBar   bool
+	whisper  bool // only this account can see the post
+	reusable bool // another post cannot change how this one reads
 }
 
 func (l chatLine) height() int {
@@ -224,7 +225,10 @@ func (p *paper) snippet(m client.Message) chatLine {
 	if len(rows) == 0 && card == nil {
 		rows = []mdRow{{size: textSize, runs: []span{{text: tr("Open this message in Discord")}}}}
 	}
-	return chatLine{body: rows, card: card, hasBar: len(m.Reactions) > 0 || hasFiles(&m), whisper: m.Flags&client.FlagEphemeral != 0}
+	// Mentions can acquire names from the new post or lose them with an
+	// evicted one. Re-resolve those even when the post itself is unchanged.
+	return chatLine{body: rows, card: card, hasBar: len(m.Reactions) > 0 || hasFiles(&m),
+		whisper: m.Flags&client.FlagEphemeral != 0, reusable: !strings.Contains(body, "<@") && !strings.Contains(body, "<#")}
 }
 
 // trail ends a line with an ellipsis, after making room for it.

@@ -253,7 +253,7 @@ func shotSize(n int64) string {
 // with a toast. It reports whether the screen changed already.
 func (a *App) Screenshot() bool {
 	s := &a.shots
-	if a.hidden || s.saving || s.dir == "" {
+	if a.hidden || a.Gray == nil || s.saving || s.dir == "" {
 		return false
 	}
 	switch a.screen {
@@ -272,7 +272,7 @@ func (a *App) Screenshot() bool {
 	dir, now, erased := s.dir, here(time.Now()), s.erased
 	go func() {
 		n, path, err := saveShot(dir, frame, now)
-		a.Ready <- func() {
+		a.Ready <- func() bool {
 			s.saving, s.stale = false, true
 			if s.erased != erased {
 				// The local copy was erased during the write. So is this.
@@ -280,7 +280,7 @@ func (a *App) Screenshot() bool {
 					os.Remove(path)
 					os.Remove(dir)
 				}
-				return
+				return false
 			}
 			switch {
 			case errors.Is(err, errShotsFull):
@@ -292,6 +292,7 @@ func (a *App) Screenshot() bool {
 			default:
 				a.toast("Screenshot saved", trf("%d in the folder.", n))
 			}
+			return true
 		}
 	}()
 	return false
@@ -325,7 +326,12 @@ func (a *App) drawToast() {
 }
 
 // ToastDue fires once, three seconds after a toast was first painted.
-func (a *App) ToastDue() <-chan time.Time { return a.shots.toastDue }
+func (a *App) ToastDue() <-chan time.Time {
+	if a.hidden {
+		return nil
+	}
+	return a.shots.toastDue
+}
 
 func (a *App) ExpireToast() bool {
 	shown := a.shots.toast != ""

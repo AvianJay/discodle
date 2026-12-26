@@ -103,10 +103,14 @@ func (a *App) paginate(h *history) []chatPage {
 	}
 	h.floor = floor
 	h.view = h.posts()
-	h.cards = make([]chatLine, len(h.view))
+	if len(h.cards) != len(h.view) {
+		h.cards = make([]chatLine, len(h.view))
+	}
 	h.pages = nil
-	for i, m := range h.view {
-		h.cards[i] = a.snippet(m)
+	for i := range h.view {
+		if !h.cards[i].reusable {
+			h.cards[i] = a.snippet(h.view[i])
+		}
 	}
 	for start := 0; start < len(h.view); {
 		end := start + 1
@@ -141,10 +145,10 @@ func (a *App) pageContaining(h *history, index int) int {
 // another time zone, a name that became known.
 func (a *App) relayout() {
 	for _, h := range a.db.Books {
-		h.pages, h.cards = nil, nil
+		h.dropLayout()
 	}
 	if a.archive != nil {
-		a.archive.pages, a.archive.cards = nil, nil
+		a.archive.dropLayout()
 	}
 }
 
@@ -278,7 +282,7 @@ func (a *App) messages() {
 		}
 		a.hit(25, top, Width-50, y-top+8, func() { a.openPost(m) })
 	})
-	if page.end == 0 && a.busy == "" {
+	if page.end == 0 && (a.busy == "" || a.busy == "auto") {
 		a.icon("chat", 536, 566, 92, secondary)
 		a.center(536, 682, -42, tr("No messages here"), black)
 		a.center(536, 751, 31, tr("Tap sync to check for new posts."), secondary)

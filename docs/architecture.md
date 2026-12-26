@@ -41,6 +41,8 @@ After automatic unlock the first WebSocket failure or an eight-second wait can t
 
 The queue holds eight events. Small, complete active-room posts (up to 32 KiB on the wire) merge into the latest page by ID without duplicating outgoing messages. A short batching window reduces redraws. The UI fetches the latest REST window after subscription gaps, queue overflow, reconnects, edits, deletes, reactions and incomplete events. It defers reconciliation while reading older pages or composing, and stops after access denial. Local changes from pushes are saved together after ten seconds or on hide/exit. Only the selected history and preferences enter the encrypted library, never the Gateway resume session or raw packets.
 
+The reader reuses a bounded JSON window, binary reader and zlib decoder **per socket**. Each compressed message still starts an independent stream, with its own checksum and byte limits. The worker owns a copy of any body needed for dispatch, since the next packet may already be overwriting the window.
+
 ### Kindle browser hand-off (0.3.7)
 
 **Open in Kindle browser** on the link page is the only path that contacts a linked site. Discodle sends nothing itself. `internal/kindle` runs `lipc-set-prop com.lab126.appmgrd start "app://com.lab126.browser?url=…"`, the stock browser's own registration. On firmware 5.17.1.0.3 the browser logs that it received the address from the manager and loads everything after `url=` verbatim: an echo page showed a query string, `&`, a nested `url=` and a 1,979-byte address arriving unchanged. Only `http` and `https` addresses with a host, no user info and at most 2,000 bytes are passed. The browser keeps its own cookies, history and user agent.
@@ -112,6 +114,8 @@ Storage is opt-in. `internal/vault` authenticates a versioned header and random 
 ### E-Ink, memory and text
 
 The current and previous gray pages use about 2.96 MiB total at PW4 geometry. The X adapter compares scanlines, groups changed bands and converts them to the X visual in ≤128 KiB staging strips. Explicit cleans synchronize X then try `/usr/sbin/eips -f` if present. There is no direct control of the EPDC waveform. The launcher sets a 56 MiB Go **soft** memory limit, not an RSS guarantee. API bodies are bounded at 3 MiB. Image dimensions are checked before full decode. Only one preview is held at a time.
+
+When covered, the reader also closes the touch device. After five seconds out of sight it drops rebuildable surfaces and layouts and asks the runtime to return unused memory once. A quick return cancels this step. This does **not** enable background notifications. See [idle behavior and measurements](idle.md).
 
 [Inter](https://github.com/google/fonts/tree/main/ofl/inter) text (weight 460, optical size 16) and strong (690, 18) handle common Latin text. Missing glyphs fall back to bundled [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc) and [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji), read via `ReaderAt` at weight 500. All four are static instances generated with `fonttools varLib.instancer`. Their OFL notices are alongside them. `tools/build_ime.py` regenerates the packed tone and phrase dictionary from pinned MIT-licensed McBopomofo data. The KPM package also carries Go runtime and dependency notices.
 

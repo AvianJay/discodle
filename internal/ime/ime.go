@@ -118,7 +118,11 @@ func (e *Engine) Reset() {
 	e.context = ""
 }
 
+// Preedit is empty before the user has opened the input method.
 func (e *Engine) Preedit() string {
+	if e == nil {
+		return ""
+	}
 	var b strings.Builder
 	for i, syll := range e.input {
 		if i != 0 {

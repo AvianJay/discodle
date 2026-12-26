@@ -153,7 +153,7 @@ func (a *App) each(visit func(list *[]client.Message)) {
 	for _, h := range []*history{a.db.Books[a.room.ID], a.archive} {
 		if h != nil {
 			visit(&h.Messages)
-			h.pages, h.cards = nil, nil
+			h.dropLayout()
 		}
 	}
 }
@@ -254,10 +254,11 @@ func (a *App) receive(m client.Message) bool {
 	} else {
 		h.private = append(h.private, m)
 		if len(h.private) > 12 {
+			h.private[0] = client.Message{}
 			h.private = h.private[1:]
 		}
 	}
-	h.pages, h.cards = nil, nil
+	h.dropLayout()
 	if a.selected.ID == m.ID {
 		a.selected = m
 	}
@@ -267,6 +268,6 @@ func (a *App) receive(m client.Message) bool {
 func (a *App) dismiss(id string) {
 	if h := a.db.Books[a.room.ID]; h != nil {
 		h.private = slices.DeleteFunc(h.private, func(m client.Message) bool { return m.ID == id })
-		h.pages, h.cards = nil, nil
+		h.dropLayout()
 	}
 }

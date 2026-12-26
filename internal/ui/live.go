@@ -544,6 +544,18 @@ func (h *history) insert(m client.Message) bool {
 	if at == maxMessages || at < len(h.Messages) && h.Messages[at].ID == m.ID {
 		return false
 	}
+	// Shift already measured snippets with their posts. Only the page
+	// breaks, new rows and name lookups need work after a burst. Private
+	// replies have a separate sort order, so rebuild that view in full.
+	if len(h.private) == 0 && h.cards != nil && len(h.cards) == len(h.Messages) {
+		if len(h.cards) < maxMessages {
+			h.cards = append(h.cards, chatLine{})
+		}
+		copy(h.cards[at+1:], h.cards[at:])
+		h.cards[at] = chatLine{}
+	} else {
+		h.cards = nil
+	}
 	if len(h.Messages) == maxMessages {
 		h.More = true
 	} else {
@@ -551,7 +563,7 @@ func (h *history) insert(m client.Message) bool {
 	}
 	copy(h.Messages[at+1:], h.Messages[at:])
 	h.Messages[at] = m
-	h.pages, h.cards, h.Updated = nil, nil, time.Now()
+	h.pages, h.view, h.Updated = nil, nil, time.Now()
 	return true
 }
 

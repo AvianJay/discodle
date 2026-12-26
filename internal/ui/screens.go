@@ -9,6 +9,9 @@ import (
 )
 
 func (a *App) Render() *image.Gray {
+	if a.Gray == nil {
+		a.Gray = image.NewGray(image.Rect(0, 0, Width, Height))
+	}
 	clear(a.buttons)
 	a.buttons = a.buttons[:0]
 	a.pics.wanted = nil

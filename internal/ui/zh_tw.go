@@ -180,6 +180,8 @@ var zhTW = catalog{
 	"Space":   "空白",
 	"Clear":   "清除",
 
+	"Could not open the Zhuyin dictionary.": "無法開啟注音字典。",
+
 	// The connection
 	"No Wi-Fi":                        "沒有 Wi-Fi",
 	"Offline":                         "離線",

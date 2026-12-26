@@ -1,6 +1,7 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"os"
 	"testing"
@@ -71,10 +72,19 @@ func TestLiveX11(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("hide")
+	w.Trim()
 	if err := w.Show(); err != nil {
 		t.Fatal(err)
 	}
 	wait("show")
+	if err := w.Draw(img, false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := x.GetImage(w.conn, x.ImageFormatZPixmap, x.Drawable(w.id),
+		0, int16(height/2), 5, 1, ^uint32(0)).Reply()
+	if err != nil || !bytes.Equal(again.Data[:5*w.canvas.bpp], reply.Data[:5*w.canvas.bpp]) {
+		t.Fatal("changed pixels after remapping the trimmed window")
+	}
 	send := func(mask uint32, raw xgb.Event) {
 		t.Helper()
 		if err := x.SendEventChecked(w.conn, false, w.id, mask, string(raw.Bytes())).Check(); err != nil {

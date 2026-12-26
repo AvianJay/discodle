@@ -28,13 +28,14 @@ const (
 )
 
 type task struct {
-	kind   taskKind
-	label  string // shown in the status line; "auto" shows nothing
-	device bool   // a read of this device's own files: needs no network
-	doubt  string // what to say when the user stops waiting for a write
-	owed   func() // notes that a dropped refresh is still wanted
-	again  func() // starts the same read once more
-	cancel context.CancelFunc
+	kind      taskKind
+	label     string // shown in the status line; "auto" shows nothing
+	device    bool   // a read of this device's own files: needs no network
+	doubt     string // what to say when the user stops waiting for a write
+	owed      func() // notes that a dropped refresh is still wanted
+	again     func() // starts the same read once more
+	cancel    context.CancelFunc
+	unchanged bool // completing this quiet job leaves the same page
 }
 
 func (t *task) quiet() bool { return t.label == "auto" }
@@ -104,15 +105,17 @@ func (a *App) start(t task, run job) {
 		api.Attach(ctx)
 		done := run(ctx, api)
 		close(ended)
-		a.Ready <- func() {
+		a.Ready <- func() bool {
 			cancel()
 			if a.task != current {
-				return // Dropped. The page has moved on.
+				return false // Dropped. The page has moved on.
 			}
 			a.task, a.busy = nil, ""
 			a.finishing = current
 			done()
 			a.finishing = nil
+			// A repaint during the read may have deferred an icon batch.
+			return !current.unchanged || len(a.pics.wanted) != 0
 		}
 	}()
 }
@@ -253,7 +256,10 @@ func (a *App) Woke() bool {
 // Connected is true while something waits for an answer from the network, and
 // would be left hanging if the device slept in between.
 func (a *App) Connected() bool {
-	return !a.hidden && (a.task != nil || a.live.stream != nil)
+	// A local job cannot leave a connection hanging. When the Gateway
+	// worker is waiting for a route it already has its own wake-up.
+	request := a.task != nil && a.task.kind != locals && !a.task.device
+	return !a.hidden && (request || a.live.stream != nil && a.live.reason != client.NoNetwork)
 }
 
 // Some controls keep working while a job holds up the rest.

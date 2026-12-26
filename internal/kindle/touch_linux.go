@@ -13,8 +13,18 @@ import (
 func evioc(nr, size uintptr) uintptr { return 2<<30 | size<<16 | 'E'<<8 | nr }
 
 func evctl(f *os.File, req uintptr, p unsafe.Pointer) bool {
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, f.Fd(), req, uintptr(p))
-	return errno == 0
+	// Fd would turn a pollable descriptor back into a blocking one. Keep
+	// Read interruptible by Close even if nobody touches the panel again.
+	raw, err := f.SyscallConn()
+	if err != nil {
+		return false
+	}
+	var ok bool
+	err = raw.Control(func(fd uintptr) {
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, req, uintptr(p))
+		ok = errno == 0
+	})
+	return err == nil && ok
 }
 
 type absInfo struct{ Value, Min, Max, Fuzz, Flat, Res int32 }

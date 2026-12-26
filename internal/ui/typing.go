@@ -161,12 +161,12 @@ func (a *App) typingLine() string {
 // failure is not worth a word.
 func (a *App) shareTyping(command bool) {
 	if a.db.QuietTyping || command || a.editing != "" || a.offline || a.db.Session == "" || a.task != nil || a.held != nil ||
-		a.draft+a.tail == "" && (a.ime == nil || a.ime.Preedit() == "") || time.Since(a.sharedTyping) < typingEvery || !a.online() {
+		a.draft+a.tail == "" && a.ime.Preedit() == "" || time.Since(a.sharedTyping) < typingEvery || !a.online() {
 		return
 	}
 	a.sharedTyping = time.Now()
 	id := a.room.ID
-	a.start(task{label: "auto"}, func(_ context.Context, api *client.Client) func() {
+	a.start(task{label: "auto", unchanged: true}, func(_ context.Context, api *client.Client) func() {
 		_ = api.Typing(id)
 		return func() {}
 	})
