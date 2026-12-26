@@ -310,7 +310,12 @@ func (a *App) drawBanner() {
 }
 
 // BannerDue fires once, twelve seconds after a banner was first painted.
-func (a *App) BannerDue() <-chan time.Time { return a.alerts.due }
+func (a *App) BannerDue() <-chan time.Time {
+	if a.hidden {
+		return nil
+	}
+	return a.alerts.due
+}
 
 // ExpireBanner reports whether the screen changed. The entry stays listed.
 func (a *App) ExpireBanner() bool {

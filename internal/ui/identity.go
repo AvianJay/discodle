@@ -105,9 +105,9 @@ func (a *App) fetchIcons() {
 			out[j.key] = im
 		}
 		stop()
-		a.Ready <- func() {
+		a.Ready <- func() bool {
 			if a.api != api {
-				return
+				return false
 			}
 			s.loading = false
 			s.stop = nil
@@ -119,6 +119,7 @@ func (a *App) fetchIcons() {
 					s.miss(lost)
 				}
 			}
+			return !a.db.HideIcons
 		}
 	}()
 }

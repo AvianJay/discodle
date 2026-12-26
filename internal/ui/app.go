@@ -32,6 +32,12 @@ type history struct {
 	// Posts only this account can see. They exist for this visit alone.
 	private []client.Message
 }
+
+// A merged view may also hold copies of old posts and private replies.
+func (h *history) dropLayout() {
+	h.pages, h.cards, h.view = nil, nil, nil
+}
+
 type library struct {
 	Session   string
 	AccountID string `json:",omitempty"`
@@ -120,7 +126,7 @@ func (l *library) touch(id string) *history {
 	return l.Books[id]
 }
 func (h *history) update(rows []client.Message, older bool) {
-	h.pages = nil
+	h.dropLayout()
 	// Never splice disconnected windows after a long gap. The intersection
 	// anchors our new tail; edits and deletions in the refreshed range win.
 	more := len(rows) == client.Batch
@@ -136,6 +142,9 @@ func (h *history) update(rows []client.Message, older bool) {
 		}
 	}
 	if len(rows) > maxMessages {
+		// Clipping the slice alone would still pin the discarded posts'
+		// attachments and embeds through its backing array.
+		clear(rows[maxMessages:])
 		rows = rows[:maxMessages:maxMessages]
 		more = true
 	}
@@ -213,7 +222,7 @@ type App struct {
 	offline, hidden, quit, full bool
 	lost                        bool // offline because a request got no answer
 	turns                       int
-	Ready                       chan func()
+	Ready                       chan func() bool // apply a result and report whether to repaint
 	// See task.go. busy is the running task's label, "" for none.
 	task, finishing *task
 	ended           chan struct{} // closed when the latest job lets go of its client
@@ -235,7 +244,7 @@ func New(assetDir, path string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func(), 1)}
+	a := &App{paper: p, api: client.New(""), newClient: client.New, db: empty(), screen: "login", path: path, Ready: make(chan func() bool, 1)}
 	p.names, p.me = a.nameOf, func() string { return a.db.AccountID }
 	a.startLive = func(c *client.Client) liveStream { return liveConn{c.StartLive()} }
 	a.startCall = func(g call.Gateway, guild, channel string, o call.Options) talk {
@@ -243,9 +252,7 @@ func New(assetDir, path string) (*App, error) {
 	}
 	a.loadLanguage(filepath.Dir(path))
 	a.shots = shotState{dir: filepath.Join(filepath.Dir(path), "screenshots"), stale: true}
-	if err := a.initKeyboard(assetDir); err != nil {
-		return nil, err
-	}
+	a.imeDir = assetDir
 	if vault.Exists(path) {
 		a.screen = "unlock"
 	}
@@ -255,22 +262,54 @@ func (a *App) Done() bool  { return a.quit }
 func (a *App) Clean() bool { full := a.full; a.full = false; return full }
 func (a *App) Hide(hide bool) {
 	a.hidden = hide
-	if hide {
-		a.paging = pageTurns{}
-		if a.voice.call != nil {
-			a.hangUp()
-			a.voice.over = "The call ended when Discodle was covered."
+	if !hide {
+		// A covered page does not wake to erase an overlay. Consume
+		// elapsed deadlines before the first redraw, not one frame later.
+		select {
+		case <-a.alerts.due:
+			a.ExpireBanner()
+		default:
 		}
-		a.suspend()
-		a.pauseLive()
-		a.pics.cancel()
-		a.secret, a.code, a.pass, a.confirm = "", "", "", ""
-		if a.field == "login" {
-			a.edit("")
+		select {
+		case <-a.shots.toastDue:
+			a.ExpireToast()
+		default:
 		}
-		a.full = true
+		return
 	}
+	a.paging = pageTurns{}
+	if a.voice.call != nil {
+		a.hangUp()
+		a.voice.over = "The call ended when Discodle was covered."
+	}
+	a.suspend()
+	a.pauseLive()
+	a.pics.cancel()
+	a.secret, a.code, a.pass, a.confirm = "", "", "", ""
+	if a.field == "login" {
+		a.edit("")
+	}
+	a.full = true
 }
+
+// Trim releases work that can be rebuilt locally, only after a sustained
+// hide. Keep the page position, draft (including phonetics), offline library
+// and downloaded pictures: returning must not depend on a network request.
+func (a *App) Trim() {
+	if !a.hidden {
+		return
+	}
+	a.api.DropIdle()
+	a.Gray, a.buttons = nil, nil
+	clear(a.faces)
+	a.pics.wanted = nil
+	a.layer = keyLayer{}
+	if a.keyboard != "注音" {
+		a.ime = nil
+	}
+	a.relayout()
+}
+
 func (a *App) Interval() time.Duration {
 	if a.hidden || a.busy != "" || a.held != nil || !a.latest() || a.live.connected {
 		return 0
@@ -281,11 +320,18 @@ func (a *App) Interval() time.Duration {
 	}
 	return a.pollPeriod()
 }
-func (a *App) Tick() {
-	if a.Interval() > 0 {
-		a.load(false, true)
+
+// A quiet poll has no progress indicator. Only repaint on completion,
+// or once when the route disappears and no request can start.
+func (a *App) Tick() bool {
+	if a.Interval() == 0 {
+		return false
 	}
+	stale := a.live.stale
+	a.load(false, true)
+	return a.task == nil && !stale
 }
+
 func (a *App) move(screen string) {
 	a.paging = pageTurns{}
 	a.pics.cancel()
@@ -603,7 +649,8 @@ func (a *App) learnRooms(guild string, rows []client.Item, others map[string]str
 // leaveRoom drops what belonged to one visit of a conversation.
 func (a *App) leaveRoom() {
 	if h := a.db.Books[a.room.ID]; h != nil && h.private != nil {
-		h.private, h.pages, h.cards = nil, nil, nil
+		h.private = nil
+		h.dropLayout()
 	}
 	a.typing, a.awaiting = nil, nil
 	a.never("typing")
@@ -660,6 +707,10 @@ func (a *App) openServer(row client.Item) {
 func (a *App) load(older, automatic bool) {
 	id := a.room.ID
 	h := a.db.Books[id]
+	// Identical content can still mean a visible recovery or a cleared
+	// notice. Only an ordinary poll of an up-to-date page can stay quiet.
+	quiet := automatic && a.latest() && !a.live.stale && !a.live.refresh &&
+		!a.live.readPaused && !a.offline && a.notice == ""
 	if !older {
 		a.live.clearRoom()
 	}
@@ -700,6 +751,7 @@ func (a *App) load(older, automatic bool) {
 				a.newest()
 			}
 			if automatic && len(rows) == min(client.Batch, len(h.Messages)) && reflect.DeepEqual(rows, h.Messages[:len(rows)]) {
+				a.finishing.unchanged = quiet
 				return
 			}
 			previous := len(h.Messages)

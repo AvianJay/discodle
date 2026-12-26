@@ -595,7 +595,8 @@ func TestTypingLine(t *testing.T) {
 	a.OnLive(client.LiveEvent{Kind: "CONNECTED", Session: "s"}, true)
 	a.live.refresh = false
 	status := func() string { return a.chatStatus(a.book(), 1) }
-	if !a.OnLive(typingEvent("4", ""), true) || status() != "Robin is typing…" {
+	quiet := status()
+	if !a.OnLive(typingEvent("4", ""), true) || status() != trf("%s is typing…", "Robin") {
 		t.Fatalf("got %q", status())
 	}
 	if a.OnLive(typingEvent("4", "Robin"), true) {
@@ -609,11 +610,11 @@ func TestTypingLine(t *testing.T) {
 	if a.OnLive(away, true) {
 		t.Fatal("showed another channel")
 	}
-	if !a.OnLive(typingEvent("6", "阿青"), true) || status() != "Robin and 阿青 are typing…" {
+	if !a.OnLive(typingEvent("6", "阿青"), true) || status() != trf("%s and %s are typing…", "Robin", "阿青") {
 		t.Fatalf("got %q", status())
 	}
 	a.OnLive(typingEvent("9", ""), true)
-	if status() != "3 people are typing…" {
+	if status() != trf("%d people are typing…", 3) {
 		t.Fatalf("got %q", status())
 	}
 	// Their post ends it, without a repaint of its own.
@@ -631,7 +632,7 @@ func TestTypingLine(t *testing.T) {
 		t.Fatal("did not expire")
 	}
 	a.typing[0].until = time.Now().Add(-time.Second)
-	if !a.expireTyping() || status() == "" || strings.Contains(status(), "typing") {
+	if !a.expireTyping() || quiet == "" || status() != quiet {
 		t.Fatal("the line did not go away")
 	}
 	a.never("typing")
@@ -711,7 +712,7 @@ func TestPrivatePosts(t *testing.T) {
 	}
 	h := a.book()
 	a.paginate(h)
-	if len(h.Messages) != 4 || len(h.view) != 5 || h.view[0].ID != "250" || !strings.Contains(messageText(h.view[0]), "thinking") {
+	if len(h.Messages) != 4 || len(h.view) != 5 || h.view[0].ID != "250" || messageText(h.view[0]) != trf("%s is thinking…", "Sketch Club") {
 		t.Fatal("the private answer is not on display, or in the cache")
 	}
 	a.OnLive(event("MESSAGE_UPDATE", "All set.", 0), true)
@@ -829,7 +830,7 @@ func TestCommandFlow(t *testing.T) {
 	a.Render()
 	a.Tap(780, 1350)
 	rest.finish(t, a, "messages")
-	if a.awaiting == nil || a.chatStatus(a.book(), 1) != "Waiting for Weather…" {
+	if a.awaiting == nil || a.chatStatus(a.book(), 1) != trf("Waiting for %s…", "Weather") {
 		t.Fatal("does not say what it waits for")
 	}
 	nonce, _ = ran["nonce"].(string)
@@ -845,7 +846,7 @@ func TestCommandFlow(t *testing.T) {
 	a.sendForm()
 	rest.finish(t, a, "messages")
 	nonce, _ = ran["nonce"].(string)
-	if !a.OnLive(client.LiveEvent{Kind: "INTERACTION_FAILURE", Nonce: nonce}, true) || a.notice != "Weather did not respond." {
+	if !a.OnLive(client.LiveEvent{Kind: "INTERACTION_FAILURE", Nonce: nonce}, true) || a.notice != trf("%s did not respond.", "Weather") {
 		t.Fatalf("failure reads %q", a.notice)
 	}
 	// Success needs no words: the answer itself is on its way.

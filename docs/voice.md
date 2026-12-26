@@ -2,16 +2,16 @@
 
 Discodle can join a Discord voice channel by itself and play it through Bluetooth headphones. On a Kindle with a suitable Bluetooth chip it can also use the microphone of a headset. No phone, bot or companion server takes part. This is new and has been tried on one device only, a Paperwhite 4 with firmware 5.17.1.0.3.
 
-**Changed after 0.5.0, and not yet tried on a Kindle:** Discodle now connects the headphones itself from the moment it joins a channel, and keeps them until the call ends. In 0.5.0 it did so only for the microphone, and every change between listening and talking took up to 17 seconds. So far the new way has run on a PC, in a virtual machine with the same version of the kernel and a pretended headset; see [Verification](#verification). What is said below about real calls comes from 0.5.0.
+**Changed after 0.5.0:** Discodle now connects the headphones itself from the moment it joins a channel, and keeps them until the call ends. In 0.5.0 it did so only for the microphone, and changing between listening and talking took up to 17 seconds. The new way has been [tested locally on a PW4 with one real headset](#verification) and in a virtual machine. The live Discord calls below used 0.5.0 or earlier.
 
 **What has been shown so far, and how:**
 
 | | On the PW4 | On a PC, or with mocks |
 | --- | --- | --- |
-| Sound through Bluetooth headphones | heard by a person: test tones through the firmware's player, which 0.5.0 used for listening | yes: Discodle's own music connection, decoded with ffmpeg |
-| Changing between listening and the microphone without a new connection | **not yet** | yes |
+| Sound through Bluetooth headphones | test tones heard with Discodle's own A2DP connection and, previously, the firmware's player | yes: Discodle's own music connection, decoded with ffmpeg |
+| Changing between listening and the microphone without a new connection | four switches in a local test with one headset | yes |
 | Choosing among several headphones | **not yet** | yes |
-| Microphone of a headset | recorded with an earlier version of this code: speech from a loudspeaker, over CVSD | |
+| Microphone of a headset | mSBC input levels in the new test; speech from a loudspeaker over CVSD in an earlier test | |
 | Join, stay in and leave a real voice channel | yes, up to 25 minutes alone and 14 minutes with others, listening | |
 | Recover from a lost network | yes, 20 s without packets and 20 s without Wi-Fi in a real call | |
 | Receive other people in a real call | yes: their voices arrive, are decrypted and decoded, for 14 minutes without a loss. The owner has also listened to them, through the headset, in a call with the microphone | yes: discord.js speaks, through a server made for the tests |
@@ -112,7 +112,7 @@ So Discodle asks for full speed once a second during a call, with a switch that 
 
 ### Measured on the PW4
 
-With 0.5.0 and before. Nothing of the way in which the headphones are connected now has been measured on a Kindle yet.
+This table covers 0.5.0 and earlier. For timings with the new shared connection see [Verification](#verification).
 
 | | |
 | --- | --- |
@@ -179,7 +179,7 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 - That a real conversation works rests on what the owner reports of one call. Its delay and sound quality were not measured.
 - Once the whole Kindle stopped reacting, about 40 seconds into a call with others, with the microphone off and without headphones. Only holding the power button helped. This was before Discodle asked for full speed (see [Speed](#speed)). It has not been seen since, but its cause was not found.
 - One device, one firmware and one headset. The takeover needs a Broadcom chip on a serial port and the kernel's Bluetooth stack; other models may only be able to listen, or neither.
-- The one connection for music and calls, the search for headphones and the list of them have not been tried on a Kindle, nor with real headphones. A real headset can behave differently from the pretended one, above all right after the takeover and between the two modes.
+- The new connection was tried with one already connected headset. Searching for an absent headset and switching between several real headsets are still unverified on a Kindle.
 - Every call takes the Bluetooth chip over now, also one in which nobody turns on a microphone. In 0.5.0 such a call left it to the firmware. This is the part that once made a Kindle restart (see [Two traps](#two-traps)); with the fix it was done more than ten times without trouble, but not yet for the length of a call.
 - The Kindle's status bar shows Bluetooth as off during a call. Nothing else can use it meanwhile, such as an audio book.
 - New headphones have to be paired in the Kindle's settings.
@@ -190,7 +190,13 @@ The [public voice documentation](https://docs.discord.com/developers/topics/voic
 
 ## Verification
 
-All that is said here about the PW4 was done with 0.5.0 or before it.
+**After 0.5.0, on a PW4 without Discord:** a local `voiceprobe` run on firmware 5.17.1.0.3 listed one paired, connected headset. The owner heard the intermittent test tone. The probe used six seconds per mode, starting and ending in stereo, and counted microphone samples and levels without saving audio.
+
+- The first A2DP open took 10.13 s, including taking the chip over. The headset stayed connected during four changes. Opening the 16 kHz mSBC microphone took 0.19 s both times; switching back to 48 kHz stereo took 0.47 and 0.44 s. These are device-open times, not end-to-end latency.
+- All three stereo intervals sent 450 packets each, with none skipped or dropped by the sender. Both microphone intervals had nonzero input. The device received 1,585 voice packets and filled seven gaps in its outgoing cadence.
+- Release took 3.09 s. The firmware's Bluetooth services were running again, audio output reconnected and no probe or player remained. This did not test a Discord account or measure speech clarity.
+
+The following PW4 tests used 0.5.0 or earlier.
 
 **On the PW4, with a real account** and the owner's consent. In a voice channel with nobody else in it:
 
@@ -228,7 +234,7 @@ In a voice channel where others were talking. No headphones were connected and n
 
 **With mocks, on a PC:** `internal/voice` runs against a server that relays packets, hands out keys and is the delivery service of the MLS group. It checks that the server cannot read what is said. `TestInterop` puts Discodle and [discord.js](https://discord.js.org/docs/packages/voice/0.19.0) into the same call on that server. The two share no code; discord.js uses OpenMLS in Rust for DAVE. With `@discordjs/voice` 0.19.2 and `@snazzah/davey` 0.1.12 every frame arrived unchanged in both directions, with either one first in the channel, with either one changing the group, with two let in at once, while a third member came and went, after a lost gateway, with both transport encryptions, and without DAVE as on a stage. It runs only if Node and the package are there; the test says how. `internal/call` covers mute races, push-to-talk, missing and lost headphones, a missing microphone, a full channel, being moved, removed or replaced, and a new session. `internal/ui` covers the pages, the bar, the settings, the list of headphones and the end of a call when the app is covered. mSBC was compared with ffmpeg in both directions.
 
-**Not checked:** anything that was changed after 0.5.0 on a Kindle, headphones that are lost and found during a call there, other Kindles, other headsets, and battery use.
+**Not checked:** a live Discord call with the new shared connection, headphones lost and found during a call on the Kindle, switching between real headsets, other Kindles and battery use.
 
 ## References
 

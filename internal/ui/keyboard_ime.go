@@ -15,21 +15,13 @@ import (
 type keyState struct {
 	field, keyboard string
 	upper           bool
+	imeDir          string
 	ime             *ime.Engine
 	suggestions     []string
 	candidatePages  []int // candidate indices, plus a sentinel
 	candidatePage   int
 	emojiPage       int
 	layer           keyLayer
-}
-
-func (a *App) initKeyboard(assetDir string) error {
-	dict, err := ime.Open(assetDir)
-	if err != nil {
-		return err
-	}
-	a.ime = dict
-	return nil
 }
 
 func (a *App) edit(field string) {
@@ -130,6 +122,16 @@ func (a *App) key(s string) {
 	case "ABC", "123", "注音", "符", "emoji":
 		if a.field == "code" || a.field == "backup" || (!a.multilingual() && s != "ABC" && s != "123") {
 			return
+		}
+		// Reading Chinese does not require the multi-megabyte input
+		// dictionary. Only open and validate it on a switch to Zhuyin.
+		if s == "注音" && a.ime == nil {
+			dict, err := ime.Open(a.imeDir)
+			if err != nil {
+				a.notice = "Could not open the Zhuyin dictionary."
+				return
+			}
+			a.ime = dict
 		}
 		if a.commitIME() {
 			a.keyboard = strings.ToLower(s)

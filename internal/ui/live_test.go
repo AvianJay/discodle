@@ -316,11 +316,11 @@ func TestLiveStartupWatchdogAndRecovery(t *testing.T) {
 		t.Fatal("incorrect retry status or duplicate read")
 	}
 	a.OnLive(client.LiveEvent{Kind: "CONNECTED"}, true)
-	if a.liveStatus() != "Live" || a.live.reason != "" || a.Interval() != 0 || !a.live.refresh {
+	if a.liveStatus() != tr("Live") || a.live.reason != "" || a.Interval() != 0 || !a.live.refresh {
 		t.Fatal("connection did not replace fallback polling")
 	}
 	a.OnLive(client.LiveEvent{Kind: "STOPPED", Reason: "READY size"}, true)
-	if !stream.closed || a.live.reason != "READY size" || a.liveStatus() != "Polling · 15 s" {
+	if !stream.closed || a.live.reason != "READY size" || a.liveStatus() != tr("Polling")+" · "+trf("%d s", 15) {
 		t.Fatal("lost terminal diagnostic")
 	}
 	a.move("connection")
@@ -347,7 +347,7 @@ func TestLiveSocketSurvivesHistoryError(t *testing.T) {
 		t.Fatal("server failure closed the live connection")
 	}
 	a.liveReadFailed(client.ErrInvalid)
-	if s.closed || !a.live.readPaused || a.live.reason != "REST history" || a.liveStatus() != "Sync needed" {
+	if s.closed || !a.live.readPaused || a.live.reason != "REST history" || a.liveStatus() != tr("Sync needed") {
 		t.Fatal("history error mislabeled as a gateway error")
 	}
 	a.OnLive(push(a.room.ID, "108"), true)

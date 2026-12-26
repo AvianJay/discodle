@@ -131,6 +131,14 @@ func (w *Window) setup() error {
 func (w *Window) Size() (int, int)     { return w.canvas.width, w.canvas.height }
 func (w *Window) Events() <-chan Event { return w.events }
 
+// Trim runs on the same goroutine as Draw, not the X event reader. A missing
+// previous image makes the next draw a full upload even without an expose.
+func (w *Window) Trim() {
+	if w.hidden.Load() {
+		w.canvas.prev, w.canvas.scratch = nil, nil
+	}
+}
+
 // Hide and Show unmap and remap the window, the way stock applications leave
 // and rejoin the Awesome application layer. The resulting hide and show
 // events arrive through Events like any other visibility change. Both are

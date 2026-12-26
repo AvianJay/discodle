@@ -254,8 +254,8 @@ func TestReadingSizeAndLayout(t *testing.T) {
 	m.Flags = client.FlagEphemeral
 	m.Content = strings.Repeat("🔥\n", 9)
 	m.Reactions = []client.Reaction{{Emoji: client.Emoji{Name: "✅"}, Count: 1}}
-	// Include a deliberately tall post above the call bar.
-	a.voice.over = "end"
+	// A tall post that's already cached must still fit when the call
+	// bar appears, and expand again when the bar goes away.
 	for i := range 12 {
 		m.ID = fmt.Sprint(95 - i)
 		h.Messages = append(h.Messages, m)
@@ -265,12 +265,20 @@ func TestReadingSizeAndLayout(t *testing.T) {
 		if a.messageSize() != size {
 			t.Fatal("wrong size")
 		}
-		for _, pg := range a.paginate(h) {
-			if h.layout(pg.start, pg.end, nil) > a.chatFloor()-chatTop {
-				t.Fatal("large message overlaps controls")
+		for _, bar := range []string{"", "end", ""} {
+			a.voice.over = bar
+			for _, pg := range a.paginate(h) {
+				if h.layout(pg.start, pg.end, nil) > a.chatFloor()-chatTop {
+					t.Fatalf("large message overlaps controls: size %d, bar %q", size, bar)
+				}
+			}
+			if len(h.cards[len(h.cards)-1].body) != len(a.snippet(m).body) {
+				t.Fatalf("stale snippet height: size %d, bar %q", size, bar)
 			}
 		}
 	}
+	a.voice.over = "end"
+	a.paginate(h)
 	a.page = 2
 	anchor := h.view[h.pages[a.page].end-1].ID
 	a.options()

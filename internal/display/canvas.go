@@ -15,6 +15,7 @@ type canvas struct {
 	width, height int
 	depth         byte
 	bpp, pad      int // bytes per pixel, bytes of row alignment
+	limit         int // maximum bytes per upload, even after trimming
 	lut           [256]uint32
 	prev, scratch []byte
 }
@@ -39,7 +40,7 @@ func newCanvas(conn *xgb.Conn, info *x.SetupInfo, screen *x.ScreenInfo) (canvas,
 		c.bpp < 1 || c.bpp > 4 || (c.pad != 1 && c.pad != 2 && c.pad != 4) || limit < 4 {
 		return c, errors.New("display: unsupported X screen or pixel format")
 	}
-	c.scratch = make([]byte, limit)
+	c.limit = limit
 	for _, d := range screen.AllowedDepths {
 		for _, v := range d.Visuals {
 			if v.VisualId == screen.RootVisual {
@@ -105,6 +106,9 @@ func (c *canvas) draw(img *image.Gray, full bool, send upload) error {
 	if c.prev == nil {
 		c.prev = make([]byte, c.width*c.height)
 		full = true
+	}
+	if c.scratch == nil {
+		c.scratch = make([]byte, c.limit)
 	}
 	if full {
 		c.stripes(img, image.Rect(0, 0, c.width, c.height), send)

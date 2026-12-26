@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -41,10 +43,12 @@ func run() error {
 	}
 	a.SetNetwork(kindle.Online)
 	a.SetDevice(kindle.Locale(), kindle.Zone())
-	// Read-only, never grabbed. Nil where the panel cannot be read.
-	touch := kindle.OpenTouch()
-	defer touch.Close()
-	a.Gesture = touch != nil
+	// Only read the panel while in front. The X goroutine checks Paired
+	// concurrently with the event loop replacing the reader on show.
+	var touch atomic.Pointer[kindle.Touch]
+	touch.Store(kindle.OpenTouch())
+	defer func() { touch.Load().Close() }()
+	a.Gesture = touch.Load() != nil
 	// A headset can press its button at any time, on a goroutine of its own.
 	button := make(chan struct{}, 1)
 	if outlet := audio.New(); outlet != nil {
@@ -56,7 +60,7 @@ func run() error {
 		}
 		a.Outlet = outlet
 	}
-	w, err := display.Open(touch.Paired)
+	w, err := display.Open(func() bool { return touch.Load().Paired() })
 	if err != nil {
 		return err
 	}
@@ -74,14 +78,19 @@ func run() error {
 	signal.Notify(orphaned, syscall.SIGHUP)
 	width, height := w.Size()
 	var scaled *image.Gray
-	if width != ui.Width || height != ui.Height {
-		scaled = image.NewGray(image.Rect(0, 0, width, height))
-	}
-	var alarm, pulse <-chan time.Time
+	var alarm, pulse, trim <-chan time.Time
 	var period time.Duration
 	hidden := false
 	asleep := kindle.Suspended()
 	for !a.Done() {
+		// LiveEvents may start a connection. Arm the sleep watchdog only
+		// after that decision, and disarm it as soon as nothing needs it.
+		events := a.LiveEvents()
+		if !a.Connected() {
+			pulse = nil
+		} else if pulse == nil {
+			pulse = time.After(4 * time.Second)
+		}
 		paint := true
 		select {
 		case e, ok := <-w.Events():
@@ -100,7 +109,14 @@ func run() error {
 			case "hide", "show":
 				hidden = e.Kind == "hide"
 				a.Hide(hidden)
-				if !hidden {
+				if hidden {
+					touch.Swap(nil).Close()
+					// A brief cover should not cost a GC and a cold redraw.
+					trim = time.After(5 * time.Second)
+				} else {
+					trim = nil
+					touch.Store(kindle.OpenTouch())
+					a.Gesture = touch.Load() != nil
 					// Settings may have been open in between.
 					a.SetDevice(kindle.Locale(), kindle.Zone())
 				}
@@ -109,8 +125,8 @@ func run() error {
 				continue
 			}
 		case done := <-a.Ready:
-			done()
-		case event, ok := <-a.LiveEvents():
+			paint = done()
+		case event, ok := <-events:
 			paint = a.OnLive(event, ok)
 		case <-a.LiveWake():
 			paint = a.FlushLive()
@@ -129,22 +145,27 @@ func run() error {
 			paint = a.NetCheck()
 		case <-pulse:
 			pulse, paint = nil, false
+		case <-trim:
+			trim = nil
+			a.Trim()
+			w.Trim()
+			scaled = nil
+			// With no more frames or allocations a normal GC may be far
+			// away. Give memory back once, not on a repeating timer.
+			debug.FreeOSMemory()
+			continue
 		case <-a.BannerDue():
 			paint = a.ExpireBanner()
 		case <-a.ToastDue():
 			paint = a.ExpireToast()
 		case <-a.ChoreDue():
 			paint = a.RunChores()
-		case <-touch.Swipes():
-			// The panel reports touches meant for whatever is in front.
-			if hidden {
-				continue
-			}
+		case <-touch.Load().Swipes():
 			paint = a.Screenshot()
 		case <-alarm:
 			alarm = nil
 			period = 0
-			a.Tick()
+			paint = a.Tick()
 		case <-orphaned:
 			// Starting the browser unloads the Library launcher, which is
 			// expected: stay and wait to be shown again. Any other loss of
@@ -164,9 +185,6 @@ func run() error {
 			asleep = total
 			paint = a.Woke() || paint
 		}
-		if pulse == nil && a.Connected() {
-			pulse = time.After(4 * time.Second)
-		}
 		// No animation, idle redraw loop, or timer when not on the live page.
 		if d := a.Interval(); d != period {
 			period = d
@@ -179,7 +197,10 @@ func run() error {
 			continue
 		}
 		page := a.Render()
-		if scaled != nil {
+		if width != ui.Width || height != ui.Height {
+			if scaled == nil {
+				scaled = image.NewGray(image.Rect(0, 0, width, height))
+			}
 			xdraw.NearestNeighbor.Scale(scaled, scaled.Rect, page, page.Rect, draw.Src, nil)
 			page = scaled
 		}

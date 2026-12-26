@@ -10,10 +10,11 @@ import (
 // The feed uses a short measured version of the detail document. A single
 // large card cannot crowd out the navigation strip or be split mid-control.
 type chatLine struct {
-	body    []mdRow
-	card    *peek
-	hasBar  bool
-	whisper bool // only this account can see the post
+	body     []mdRow
+	card     *peek
+	hasBar   bool
+	whisper  bool // only this account can see the post
+	reusable bool // another post cannot change how this one reads
 }
 
 func (l chatLine) height() int {
@@ -217,7 +218,13 @@ func (a *App) snippet(m client.Message) chatLine {
 	if len(rows) == 0 && card == nil {
 		rows = []mdRow{{size: size, runs: []span{{text: tr("Open this message in Discord")}}}}
 	}
-	line := chatLine{body: rows[:min(4, len(rows))], card: card, hasBar: len(m.Reactions) > 0 || hasFiles(&m), whisper: m.Flags&client.FlagEphemeral != 0}
+	// Mentions can acquire names from the new post or lose them with an
+	// evicted one. Re-resolve those even when the post itself is unchanged.
+	line := chatLine{
+		body: rows[:min(4, len(rows))], card: card,
+		hasBar: len(m.Reactions) > 0 || hasFiles(&m), whisper: m.Flags&client.FlagEphemeral != 0,
+		reusable: !strings.Contains(body, "<@") && !strings.Contains(body, "<#"),
+	}
 	// Even four rows of large emoji over a poll must fit on their own
 	// page, including the date and the voice controls.
 	room := a.chatFloor() - chatTop - dayGap - nameGap - 14

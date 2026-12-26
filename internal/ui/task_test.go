@@ -78,7 +78,7 @@ func TestLeaveWhileLoading(t *testing.T) {
 	a.servers()
 	s.expect(t, "GET /api/v10/users/@me/guilds")
 	a.Render()
-	if a.busy != "Loading servers…" || !strings.HasSuffix(a.feedback(), "Cancel") {
+	if a.busy != "Loading servers…" || !strings.HasSuffix(a.feedback(), tr("Cancel")) {
 		t.Fatalf("status %q", a.feedback())
 	}
 	a.Tap(75, 238) // the first server on the rail
@@ -171,7 +171,7 @@ func TestWaitForNetwork(t *testing.T) {
 	a.move("channels")
 	a.channels()
 	s.quiet(t)
-	if a.busy != "" || a.held == nil || a.liveStatus() != "No Wi-Fi" || !strings.HasPrefix(a.feedback(), "Waiting for Wi-Fi") {
+	if a.busy != "" || a.held == nil || a.liveStatus() != tr("No Wi-Fi") || !strings.HasPrefix(a.feedback(), tr("Waiting for Wi-Fi…")) {
 		t.Fatalf("status %q", a.feedback())
 	}
 	if a.NetDue() == nil || a.NetCheck() || a.held == nil {
@@ -227,7 +227,7 @@ func TestWakeDropsDeadConnections(t *testing.T) {
 	a.db.NoLive = false
 	first := localLive(t, a)
 	a.OnLive(client.LiveEvent{Kind: "CONNECTED"}, true)
-	if a.liveStatus() != "Live" {
+	if a.liveStatus() != tr("Live") {
 		t.Fatal("not live")
 	}
 	a.load(false, false)
@@ -237,7 +237,7 @@ func TestWakeDropsDeadConnections(t *testing.T) {
 	}
 	late(t, a)
 	second := localLive(t, a) // At once, not after the usual pause.
-	if second == first || a.liveStatus() != "Reconnecting" {
+	if second == first || a.liveStatus() != tr("Reconnecting") {
 		t.Fatal("did not reconnect: " + a.liveStatus())
 	}
 	if !a.NetCheck() {

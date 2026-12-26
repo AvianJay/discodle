@@ -57,7 +57,7 @@ func TestAlertBannerOpensConversation(t *testing.T) {
 	header := len(a.buttons)
 	deliver(t, a, notice("", "62", "900", "5", "Jules", "Are you free **tonight**, <@9>? ||surprise||"))
 	al := a.alertFor("62")
-	if al == nil || al.text != "Are you free tonight, @reader? [Spoiler]" || al.place != "Direct message" || al.mention ||
+	if al == nil || al.text != "Are you free tonight, @reader? "+tr("[Spoiler]") || al.place != tr("Direct message") || al.mention ||
 		a.alertTotal() != 1 || a.alertsIn("dm") != 1 || a.alertsIn("20") != 0 {
 		t.Fatal("notification not recorded as one plain line")
 	}
@@ -257,7 +257,7 @@ func TestAlertListAndPreferences(t *testing.T) {
 	a.Tap(962, 325)
 	a.Render()
 	if !a.db.NoDMAlerts || a.alertTotal() != 0 || a.noteAlert(notice("", "62", "995", "5", "Jules", "x")) ||
-		a.alertSummary() != "Off" {
+		a.alertSummary() != tr("Off") {
 		t.Fatal("direct message switch did not silence DMs")
 	}
 	a.Tap(962, 325)
@@ -265,12 +265,12 @@ func TestAlertListAndPreferences(t *testing.T) {
 	a.Tap(962, 708)
 	a.Render()
 	a.Tap(962, 873)
-	if a.db.NoDMAlerts || !a.db.NoBanner || !a.db.NoAlertText || a.alertSummary() != "Direct messages" {
+	if a.db.NoDMAlerts || !a.db.NoBanner || !a.db.NoAlertText || a.alertSummary() != tr("Direct messages") {
 		t.Fatal("banner or text switch not stored")
 	}
 	a.noteAlert(notice("", "62", "996", "5", "Jules", "private words"))
 	al := a.alertFor("62")
-	if a.alerts.banner != "" || a.alertText(*al, false) != "New message" {
+	if a.alerts.banner != "" || a.alertText(*al, false) != tr("New message") {
 		t.Fatal("banner or message text shown after being switched off")
 	}
 	a.Render()

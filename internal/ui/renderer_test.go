@@ -210,7 +210,7 @@ func TestMessageFallbackAndSpoilers(t *testing.T) {
 	m.Snapshots = []client.Snapshot{{Message: client.Message{Content: "A forwarded message"}}}
 	a.openPost(m)
 	a.Render()
-	if a.snippet(m).card.kind != "Forwarded" {
+	if a.snippet(m).card.kind != tr("Forwarded") {
 		t.Fatal("forwarding")
 	}
 	for _, typ := range []int{6, 7, 8, 9, 10, 11, 18, 21, 46, 997} {

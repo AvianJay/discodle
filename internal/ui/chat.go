@@ -93,15 +93,22 @@ func (h *history) layout(start, end int, draw func(index, y int, stamp, header b
 }
 func (a *App) paginate(h *history) []chatPage {
 	floor := a.chatFloor()
-	if h.pages != nil && h.floor == floor && len(h.cards) == len(h.view) && len(h.view) == len(h.Messages)+len(h.private) {
+	sameFloor := h.floor == floor
+	if h.pages != nil && sameFloor && len(h.cards) == len(h.view) && len(h.view) == len(h.Messages)+len(h.private) {
 		return h.pages
 	}
 	h.floor = floor
 	h.view = h.posts()
-	h.cards = make([]chatLine, len(h.view))
+	if len(h.cards) != len(h.view) {
+		h.cards = make([]chatLine, len(h.view))
+	}
 	h.pages = nil
-	for i, m := range h.view {
-		h.cards[i] = a.snippet(m)
+	// The call bar can change how many lines fit in a single tall
+	// snippet, not just where the break between two posts falls.
+	for i := range h.view {
+		if !sameFloor || !h.cards[i].reusable {
+			h.cards[i] = a.snippet(h.view[i])
+		}
 	}
 	for start := 0; start < len(h.view); {
 		end := start + 1
@@ -137,10 +144,15 @@ func (a *App) pageContaining(h *history, index int) int {
 func (a *App) relayout() {
 	a.shelf.rows = nil
 	for _, h := range a.db.Books {
-		h.pages, h.cards = nil, nil
+		h.dropLayout()
 	}
 	if a.archive != nil {
-		a.archive.pages, a.archive.cards = nil, nil
+		a.archive.dropLayout()
+	}
+	// A jump from older history can leave that window off screen but
+	// still reachable through Back to results or Back to reply.
+	if h := a.jump.archive; h != nil && h != a.archive {
+		h.dropLayout()
 	}
 }
 
@@ -296,7 +308,7 @@ func (a *App) messages() {
 		}
 		a.hit(25, top, Width-50, y-top+8, func() { a.openPost(m) })
 	})
-	if page.end == 0 && a.busy == "" {
+	if page.end == 0 && (a.busy == "" || a.busy == "auto") {
 		a.icon("chat", 536, 566, 92, secondary)
 		a.center(536, 682, -42, tr("No messages here"), black)
 		a.center(536, 751, 31, tr("Tap sync to check for new posts."), secondary)

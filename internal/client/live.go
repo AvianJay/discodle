@@ -427,10 +427,13 @@ func (l *Live) dispatch(kind string, d liveData) {
 			return
 		}
 		watched := d.Channel == w.channel && d.Guild == w.guild
-		if kind == "MESSAGE_CREATE" || kind == "MESSAGE_UPDATE" {
+		// Elsewhere in a guild an ephemeral reply cannot be delivered,
+		// and the notification filter already excludes it. Do not scan
+		// the entire body a second time just to look up its flags.
+		if (kind == "MESSAGE_CREATE" || kind == "MESSAGE_UPDATE") && len(d.body) > 0 && (d.Guild == "" || watched) {
 			if m := d.ephemeral(); m != nil {
 				// It names no server, although it belongs to the open channel.
-				if d.Channel == w.channel && (d.Guild == "" || watched) {
+				if d.Channel == w.channel {
 					l.hint(LiveEvent{Kind: kind, GuildID: w.guild, ChannelID: w.channel, MessageID: m.ID, NewMessage: m})
 				}
 				return
@@ -614,9 +617,10 @@ func (l *Live) listen(ctx context.Context, conn *websocket.Conn, token string, s
 	frames, done := make(chan liveFrame), make(chan struct{})
 	defer close(done)
 	go func() {
+		var decoder liveDecoder
 		for {
 			f := liveFrame{Op: -1}
-			f.err = readLiveFrame(conn, &f)
+			f.err = decoder.readFrame(conn, &f)
 			select {
 			case <-done:
 				return

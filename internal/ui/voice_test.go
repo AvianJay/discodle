@@ -158,8 +158,12 @@ func touch(t *testing.T, a *App, label string) {
 }
 
 func shows(a *App, label string) bool {
+	return showsText(a, func(text string) bool { return strings.Contains(text, label) })
+}
+
+func showsText(a *App, match func(string) bool) bool {
 	found := false
-	a.watch = func(_, _, _ int, text string) { found = found || strings.Contains(text, label) }
+	a.watch = func(_, _, _ int, text string) { found = found || match(text) }
 	a.Render()
 	a.watch = nil
 	return found
@@ -228,7 +232,10 @@ func TestVoiceCall(t *testing.T) {
 	if a.screen != "call" || a.voice.call != nil {
 		t.Fatal("looking at a channel joined it")
 	}
-	if !shows(a, tr("Your microphone stays off until you turn it on.")) || shows(a, tr("Leave")) {
+	// In Chinese the lobby hint also starts with 離開 ("Leave").
+	// Look for the button's whole caption, not a word in the hint.
+	leave := func(text string) bool { return text == tr("Leave") }
+	if !shows(a, tr("Your microphone stays off until you turn it on.")) || showsText(a, leave) {
 		t.Error("lobby")
 	}
 	touch(t, a, tr("Join and listen"))
@@ -336,7 +343,7 @@ func TestVoiceCall(t *testing.T) {
 	// Even to a channel that is left out of the list, like one for adults. Its
 	// posts stay closed.
 	l.status.Channel = "99"
-	if !a.OnCall() || a.voice.at.ID != "99" || !shows(a, tr("Leave")) {
+	if !a.OnCall() || a.voice.at.ID != "99" || !showsText(a, leave) {
 		t.Error("lost track of the call in a channel that is not listed")
 	}
 	a.Tap(895, 73)

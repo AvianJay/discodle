@@ -194,6 +194,7 @@ func TestShelfArchiveAndQuote(t *testing.T) {
 	a.paginate(h)
 	arch := &history{Messages: []client.Message{{ID: "12", Content: "Past window"}}}
 	a.archive, a.cursors = arch, []string{"88"}
+	a.paginate(arch)
 	a.openShelf()
 	a.shelf.query = "Past"
 	if len(a.matches()) != 1 {
@@ -204,6 +205,12 @@ func TestShelfArchiveAndQuote(t *testing.T) {
 	if a.jump.id != "88" || a.page != a.pageContaining(h, len(h.Messages)-1) || a.archive != nil {
 		t.Fatal("didn't jump to oldest cached page")
 	}
+	a.Hide(true)
+	a.Trim()
+	if arch.cards != nil || arch.view != nil || arch.pages != nil {
+		t.Fatal("search return path retained a hidden archive layout")
+	}
+	a.Hide(false)
 	a.Render()
 	a.Tap(64, 75)
 	if a.screen != "shelf" || a.archive != arch || !slices.Equal(a.cursors, []string{"88"}) {
