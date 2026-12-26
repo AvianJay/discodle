@@ -7,6 +7,11 @@ import (
 	"testing"
 )
 
+func streamLiveJSON(r io.Reader, f *liveFrame) error {
+	var decoder liveDecoder
+	return decoder.readJSON(r, f)
+}
+
 // Supply many small fragments. None of the unselected strings or members
 // need to be kept by either the generator or the parser.
 type liveRepeat struct{ block string }

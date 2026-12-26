@@ -19,7 +19,8 @@ func TestPublicGatewayHello(t *testing.T) {
 	conn.SetReadLimit(64 << 10)
 	conn.SetReadDeadline(time.Now().Add(12 * time.Second))
 	var f liveFrame
-	if err := readLiveFrame(conn, &f); err != nil {
+	var decoder liveDecoder
+	if err := decoder.readFrame(conn, &f); err != nil {
 		t.Fatal(wireReason(err, "HELLO"))
 	}
 	if f.Op != 10 || f.D.Interval < 5000 || f.D.Interval > 300000 {

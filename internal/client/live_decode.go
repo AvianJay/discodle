@@ -38,62 +38,81 @@ func (w *liveWire) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// The socket limits wire bytes; streamLiveJSON enforces separate decoded
-// limits. Do not materialize the entire READY payload at either layer.
-func readLiveFrame(conn *websocket.Conn, frame *liveFrame) error {
+// One reader goroutine owns this scratch for the life of one socket. Never
+// pool it across sessions. Frames sent to the worker must own their data:
+// the reader can already be filling the buffer with the following packet.
+type liveDecoder struct {
+	wire, decoded liveWire
+	buf           bufio.Reader
+	z             io.ReadCloser
+	prefix        []byte
+}
+
+// The socket limits wire bytes; readJSON enforces separate decoded limits.
+func (d *liveDecoder) readFrame(conn *websocket.Conn, frame *liveFrame) error {
 	kind, r, err := conn.NextReader()
 	if err != nil {
 		return err
 	}
-	wire := &liveWire{r: r}
+	return d.decode(kind, r, frame)
+}
+
+func (d *liveDecoder) decode(kind int, r io.Reader, frame *liveFrame) error {
+	d.wire = liveWire{r: r}
 	next := liveFrame{Op: -1}
+	var err error
 	if kind == websocket.BinaryMessage {
-		buf := bufio.NewReader(wire) // io.ByteReader prevents zlib over-read.
-		first, peekErr := buf.Peek(1)
+		d.buf.Reset(&d.wire) // io.ByteReader prevents zlib over-read.
+		first, peekErr := d.buf.Peek(1)
 		switch {
 		case peekErr != nil:
 			err = errLiveFrame
 		case strings.IndexByte(" \r\n\t{[", first[0]) >= 0:
-			err = streamLiveJSON(buf, &next)
+			err = d.readJSON(&d.buf, &next)
 		default:
-			err = streamLiveZlib(buf, &next)
+			err = d.readZlib(&next)
 		}
 	} else {
-		err = streamLiveJSON(wire, &next)
+		err = d.readJSON(&d.wire, &next)
 	}
-	if wire.err != nil {
-		return wire.err
+	if d.wire.err != nil {
+		return d.wire.err
 	}
 	if err != nil {
 		return err
 	}
-	if !wire.eof || next.Op < 0 {
+	if !d.wire.eof || next.Op < 0 {
 		return errLiveFrame
 	}
 	*frame = next
 	return nil
 }
 
-// Per-message compression uses a fresh zlib stream for each binary packet.
-// A complete JSON value alone is not enough: EOF validates the zlib checksum.
-func streamLiveZlib(buf *bufio.Reader, frame *liveFrame) error {
-	z, err := zlib.NewReader(buf)
+// Reset starts an independent zlib stream, reusing storage, not history.
+// A complete JSON value alone is not enough: EOF validates the checksum.
+func (d *liveDecoder) readZlib(frame *liveFrame) error {
+	var err error
+	if d.z == nil {
+		d.z, err = zlib.NewReader(&d.buf)
+	} else {
+		err = d.z.(zlib.Resetter).Reset(&d.buf, nil)
+	}
 	if err != nil {
 		return errLiveCompression
 	}
-	decoded := &liveWire{r: z}
-	err = streamLiveJSON(decoded, frame)
-	closeErr := z.Close()
+	d.decoded = liveWire{r: d.z}
+	err = d.readJSON(&d.decoded, frame)
+	closeErr := d.z.Close()
 	if errors.Is(err, errLiveInflatedLimit) {
 		return errLiveInflatedLimit // Never drain the rest of an oversized stream.
 	}
-	if decoded.err != nil || closeErr != nil {
+	if d.decoded.err != nil || closeErr != nil {
 		return errLiveCompression
 	}
 	if err != nil {
 		return errLiveFrame
 	}
-	if _, err := buf.ReadByte(); !decoded.eof || err != io.EOF {
+	if _, err := d.buf.ReadByte(); !d.decoded.eof || err != io.EOF {
 		return errLiveCompression // Trailing data or a second zlib member.
 	}
 	return nil

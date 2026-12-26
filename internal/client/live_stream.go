@@ -15,17 +15,18 @@ var errLiveInflatedLimit = errors.New("Gateway decoded limit")
 // Keep using encoding/json for ordinary messages, including their exact rich
 // message body. Only large frames need projection. Decoder.Decode(RawMessage)
 // and Decoder.Token on giant strings both buffer the value being skipped.
-func streamLiveJSON(r io.Reader, f *liveFrame) error {
-	var prefix []byte
-	for _, size := range [...]int{2048, 36 << 10} {
-		b := make([]byte, size)
-		start := copy(b, prefix)
-		n, err := io.ReadFull(r, b[start:])
-		prefix = b[:start+n]
+func (d *liveDecoder) readJSON(r io.Reader, f *liveFrame) error {
+	const window = 36 << 10
+	if d.prefix == nil {
+		d.prefix = make([]byte, 2048)
+	}
+	start := 0
+	for {
+		n, err := io.ReadFull(r, d.prefix[start:])
 		switch err {
 		case io.EOF, io.ErrUnexpectedEOF:
 			next := liveFrame{Op: -1}
-			if json.Unmarshal(prefix, &next) != nil || next.Op < 0 {
+			if json.Unmarshal(d.prefix[:start+n], &next) != nil || next.Op < 0 {
 				return errLiveFrame
 			}
 			*f = next
@@ -34,11 +35,18 @@ func streamLiveJSON(r io.Reader, f *liveFrame) error {
 		default:
 			return err
 		}
+		if len(d.prefix) == window {
+			break
+		}
+		// Grow once, never in proportion to a large READY.
+		b := make([]byte, window)
+		start = copy(b, d.prefix)
+		d.prefix = b
 	}
 	// Refill the same buffer in place, including for decompressed data.
 	// The type can legally follow d. Don't decide the ordinary frame limit
 	// until we know the opcode and event type.
-	s := liveScanner{r: r, buf: prefix, total: len(prefix), limit: liveStartupLimit, mark: -1}
+	s := liveScanner{r: r, buf: d.prefix, total: len(d.prefix), limit: liveStartupLimit, mark: -1}
 	next := liveFrame{Op: -1}
 	ok := s.fields(&next, false)
 	s.space()
