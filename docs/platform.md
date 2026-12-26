@@ -159,3 +159,11 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
 11. Test upgrade and uninstall with synthetic data. Confirm no orphaned
    launcher, no loss of unrelated files, and check separately for retained
    account configuration or cached private messages before sharing a Kindle.
+12. Chat tools preview: disconnect Wi-Fi, search across previously opened
+   conversations with Zhuyin, jump to a result and a quoted original, then
+   return. Check the largest text with a voice bar and try horizontal swipes,
+   including short drags, two-finger screenshots and a held microphone.
+   Magnify a preview and move to all four corners. Try a draft in two chats
+   and restart with draft storage off, then on. Check that adding a quick
+   reply or changing a reaction shortcut sends nothing. Verify reactions
+   separately in a test conversation. Check a bookmark after cache clearing.
