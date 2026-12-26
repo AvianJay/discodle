@@ -21,7 +21,7 @@ import (
 const title = "L:A_N:application_PC:N_ID:org.discodle.app_O:U"
 
 type Event struct {
-	// press, then tap or, if it was none, release; expose, hide, show, close
+	// press, then tap, left, right or release; expose, hide, show, close
 	Kind string
 	X, Y int
 }
@@ -41,11 +41,12 @@ type Window struct {
 	// Where the emulated pointer went down. Only the event goroutine uses it.
 	pressed        bool
 	pressX, pressY int
+	pressAt        time.Time
 	ignore         func() bool
 }
 
 // A finger that travels further than this between press and release was a
-// swipe, not a tap: 5 mm on a 300 ppi panel. Without it the first finger of
+// drag, not a tap: 5 mm on a 300 ppi panel. Without it the first finger of
 // the screenshot gesture would activate whatever it lifted over.
 const tapSlop = 60
 
@@ -177,6 +178,7 @@ func (w *Window) translate(raw xgb.Event) Event {
 		if e.Detail == x.ButtonIndex1 {
 			w.pressed, w.pressX, w.pressY = true, int(e.EventX), int(e.EventY)
 			if !w.hidden.Load() {
+				w.pressAt = time.Now()
 				return Event{Kind: "press", X: w.pressX, Y: w.pressY}
 			}
 		}
@@ -191,9 +193,23 @@ func (w *Window) translate(raw xgb.Event) Event {
 		dx, dy := px-w.pressX, py-w.pressY
 		moved := w.pressed && dx*dx+dy*dy > tapSlop*tapSlop
 		w.pressed = false
-		if !moved && (w.ignore == nil || !w.ignore()) && !w.hidden.Load() && px >= 0 && py >= 0 &&
+		if (w.ignore == nil || !w.ignore()) && !w.hidden.Load() && px >= 0 && py >= 0 &&
 			px < w.canvas.width && py < w.canvas.height {
-			return Event{Kind: "tap", X: px, Y: py}
+			if !moved {
+				return Event{Kind: "tap", X: px, Y: py}
+			}
+			// A deliberate horizontal swipe, with both ends on screen. No
+			// motion events, additional panel reads or animation are needed.
+			travel := max(dx, -dx)
+			if travel >= max(2*tapSlop, w.canvas.width/6) && travel >= 2*max(dy, -dy) &&
+				w.pressX >= 0 && w.pressX < w.canvas.width && w.pressY >= 0 && w.pressY < w.canvas.height &&
+				time.Since(w.pressAt) < 1500*time.Millisecond {
+				kind := "left"
+				if dx > 0 {
+					kind = "right"
+				}
+				return Event{Kind: kind, X: px, Y: py}
+			}
 		}
 		return Event{Kind: "release", X: px, Y: py}
 	case x.ExposeEvent:
@@ -215,6 +231,7 @@ func (w *Window) visibility(hidden bool) Event {
 	if w.hidden.Swap(hidden) == hidden {
 		return Event{}
 	}
+	w.pressAt = time.Time{} // A drag must not bridge a hide or a sleep.
 	w.invalid.Store(true)
 	if hidden {
 		return Event{Kind: "hide"}

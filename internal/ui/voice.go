@@ -406,8 +406,10 @@ func (a *App) FlushCall() bool {
 	return state != v.state || people != v.people
 }
 
-// Press and Release serve the controls that work only while they are held.
+// Press and Release serve held controls and mark the start and end of a drag.
 func (a *App) Press(x, y int) bool {
+	a.paging.armed = !a.hidden && a.task == nil && a.held == nil && a.field == "" && y >= 148 && y < a.paging.bottom &&
+		(a.paging.left != nil || a.paging.right != nil)
 	if a.hidden || a.task != nil && a.task.kind != reads {
 		return false
 	}
@@ -425,6 +427,7 @@ func (a *App) Press(x, y int) bool {
 }
 
 func (a *App) Release() bool {
+	a.paging.armed = false
 	hold := a.voice.holding
 	a.voice.holding = nil
 	if hold == nil {

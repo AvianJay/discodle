@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jezek/xgb"
 	x "github.com/jezek/xgb/xproto"
@@ -49,6 +50,51 @@ func TestDirtyBands(t *testing.T) {
 	if c.draw(image.NewGray(image.Rect(0, 0, 1, 1)), false, nil) == nil {
 		t.Fatal("wrong-size image accepted")
 	}
+}
+
+func TestSwipeEvents(t *testing.T) {
+	paired := false
+	w := Window{canvas: canvas{width: 1072, height: 1448}, ignore: func() bool { return paired }}
+	press := func(x0, y0 int16) {
+		t.Helper()
+		if e := w.translate(x.ButtonPressEvent{Detail: 1, EventX: x0, EventY: y0}); e.Kind != "press" {
+			t.Fatal("missing press")
+		}
+	}
+	lift := func(x1, y1 int16, want string) {
+		t.Helper()
+		e := w.translate(x.ButtonReleaseEvent{Detail: 1, EventX: x1, EventY: y1})
+		if e.Kind != want || w.pressed {
+			t.Fatalf("lifted over %d,%d: got %q, want %q", x1, y1, e.Kind, want)
+		}
+	}
+	press(710, 600)
+	lift(130, 688, "left")
+	press(150, 740)
+	lift(820, 658, "right")
+	press(310, 600)
+	lift(450, 600, "release") // small movement, but too much for a tap
+	press(700, 600)
+	lift(300, 900, "release") // diagonal
+	press(800, 600)
+	lift(-1, 580, "release")
+	press(-1, 600)
+	lift(800, 600, "release")
+	press(200, 500)
+	w.pressAt = time.Now().Add(-2 * time.Second)
+	lift(660, 500, "release")
+	press(200, 500)
+	w.visibility(true)
+	w.visibility(false)
+	lift(660, 500, "release")
+	paired = true
+	press(720, 500)
+	lift(220, 500, "release")
+	press(500, 300)
+	lift(512, 1100, "release")
+	paired = false
+	press(722, 401)
+	lift(718, 402, "tap")
 }
 
 func TestWirePixels(t *testing.T) {

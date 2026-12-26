@@ -85,6 +85,12 @@ func TestLiveX11(t *testing.T) {
 	if ev := wait("tap"); ev.X != 25 || ev.Y != 40 {
 		t.Fatalf("wrong X tap: %v", ev)
 	}
+	if width >= 480 && height >= 500 {
+		send(x.EventMaskButtonPress, x.ButtonPressEvent{Event: w.id, Detail: 1, EventX: int16(width - 80), EventY: 330})
+		wait("press")
+		send(x.EventMaskButtonRelease, x.ButtonReleaseEvent{Event: w.id, Detail: 1, EventX: 110, EventY: 345})
+		wait("left")
+	}
 	send(0, x.ClientMessageEvent{Window: w.id, Type: w.protocols, Format: 32,
 		Data: x.ClientMessageDataUnionData32New([]uint32{uint32(w.deleteWin), 0, 0, 0, 0})})
 	wait("close")

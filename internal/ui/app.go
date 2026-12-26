@@ -64,6 +64,7 @@ type library struct {
 	Drafts     []savedDraft `json:",omitempty"`
 	Phrases    []string     `json:",omitempty"`
 	TextSize   int          `json:",omitempty"`
+	NoSwipes   bool         `json:",omitempty"`
 	Bookmarks  []passage    `json:",omitempty"`
 	// Zone is a time zone chosen by hand; Home is what the account uses.
 	Zone  string            `json:",omitempty"`
@@ -177,6 +178,7 @@ type App struct {
 	readingFrom, resizeAnchor   string
 	shelf                       shelfState
 	jump                        jump
+	paging                      pageTurns
 	sheet                       sheetState
 	command                     commandState
 	awaiting                    *awaited
@@ -251,6 +253,7 @@ func (a *App) Clean() bool { full := a.full; a.full = false; return full }
 func (a *App) Hide(hide bool) {
 	a.hidden = hide
 	if hide {
+		a.paging = pageTurns{}
 		if a.voice.call != nil {
 			a.hangUp()
 			a.voice.over = "The call ended when Discodle was covered."
@@ -281,6 +284,7 @@ func (a *App) Tick() {
 	}
 }
 func (a *App) move(screen string) {
+	a.paging = pageTurns{}
 	a.pics.cancel()
 	a.drop() // Only a read can still be running here; see Tap.
 	a.held = nil

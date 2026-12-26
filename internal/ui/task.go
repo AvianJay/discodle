@@ -235,6 +235,7 @@ func (a *App) suspend() {
 // neither a socket nor a request would notice for many seconds. It reports
 // whether the page changed.
 func (a *App) Woke() bool {
+	a.paging.armed = false
 	a.pics.cancel()
 	a.suspend()
 	if t := a.task; t != nil && t.kind == writes {

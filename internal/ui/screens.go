@@ -11,6 +11,7 @@ import (
 func (a *App) Render() *image.Gray {
 	clear(a.buttons)
 	a.buttons = a.buttons[:0]
+	a.paging.left, a.paging.right, a.paging.bottom = nil, nil, 0
 	a.pics.wanted = nil
 	a.pics.visibleEmoji = 0
 	a.fill(0, 0, Width, Height, white)
@@ -192,6 +193,7 @@ func (a *App) top(title, action string, back, run func()) {
 	a.fill(0, 145, Width, 2, light)
 }
 func (a *App) pager(x, w, cy int, vertical bool, center string, prev, next func()) {
+	a.pageActions(cy, vertical, prev, next)
 	left, right, first, last := "back", "forward", tr("Prev"), tr("Next")
 	if vertical {
 		left, right, first, last = "up", "down", tr("Older"), tr("Newer")

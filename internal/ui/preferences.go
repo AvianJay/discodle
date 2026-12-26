@@ -127,13 +127,17 @@ func (a *App) readingSettings() {
 	if a.vault == nil {
 		caption = tr("Requires Save offline in Settings.")
 	}
-	a.settingSwitch(873, tr("Save drafts offline"), caption, "lock", a.db.KeepDrafts, a.toggleDraftStorage)
+	a.settingSwitch(845, tr("Swipe to turn pages"), tr("Swipe left for the next page or older messages."), "arrow", !a.db.NoSwipes, func() {
+		a.db.NoSwipes = !a.db.NoSwipes
+		a.save()
+	})
+	a.settingSwitch(997, tr("Save drafts offline"), caption, "lock", a.db.KeepDrafts, a.toggleDraftStorage)
 	for i, line := range []string{
 		tr("Back keeps one draft per conversation. The trash icon discards it."),
 		tr("Drafts stay on this Kindle. They are never sent automatically."),
 		tr("Tap the lightning bolt while writing for quick replies."),
 	} {
-		a.label(margin, 1100+i*62, 29, line, secondary)
+		a.label(margin, 1185+i*54, 29, line, secondary)
 	}
 	a.settingsFooter()
 }

@@ -93,6 +93,8 @@ func run() error {
 				a.Tap(e.X*ui.Width/width, e.Y*ui.Height/height)
 			case "press":
 				paint = a.Press(e.X*ui.Width/width, e.Y*ui.Height/height)
+			case "left", "right":
+				paint = a.Swipe(e.Kind == "left")
 			case "release":
 				paint = a.Release()
 			case "hide", "show":
