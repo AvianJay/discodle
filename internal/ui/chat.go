@@ -19,8 +19,6 @@ const (
 	chatEnd  = 1194
 )
 
-var reactions = []string{"👍", "❤️", "🎉", "👀", "✅"}
-
 func sameDay(a, b time.Time) bool {
 	y, m, d := here(a).Date()
 	yy, mm, dd := here(b).Date()
@@ -235,8 +233,10 @@ func (a *App) bar(y int, m client.Message) {
 		})
 		x += w + 13
 	}
-	a.icon("addReaction", x+40, y+32, 39, secondary)
-	a.hit(x, y-8, 88, 80, func() { a.openPost(m) })
+	if !isPrivate(m) {
+		a.icon("addReaction", x+40, y+32, 39, secondary)
+		a.hit(x, y-8, 88, 80, func() { a.openReactions(m) })
+	}
 }
 func (a *App) messages() {
 	h := a.book()

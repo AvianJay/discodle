@@ -30,6 +30,18 @@ var zhTW = catalog{
 	"Stop waiting":        "停止等待",
 	"Text limit reached.": "已達字數上限。",
 
+	// Reactions
+	"Underlined emoji are yours.": "有底線的是你加過的反應。",
+	"Reactions":                   "表情反應",
+	"Quick reactions":             "快速反應",
+	"Pick an emoji above, then tap a shortcut to replace it.": "先選上方的表情符號，再點下方要替換的捷徑。",
+	"Shortcut updated. No reaction sent.":                     "已更新捷徑，並未送出反應。",
+	"Reset shortcuts":                                         "還原預設捷徑",
+	"Reactions with %s: %d":                                   "使用 %s 的反應有 %d 個",
+	"React with %s":                                           "用 %s 回應",
+	"Remove %s":                                               "移除 %s",
+	"Discord did not let you change this reaction.":           "Discord 不允許你變更這個反應。",
+
 	// Chat library
 	"Swipe to turn pages":                             "滑動翻頁",
 	"Swipe left for the next page or older messages.": "向左滑看下一頁或較早的訊息，向右滑則返回。",

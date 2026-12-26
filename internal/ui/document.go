@@ -512,16 +512,11 @@ func (a *App) detail() {
 	if isPrivate(*m) {
 		a.center(536, 1262, 31, tr("Only you can see this post."), secondary)
 	} else {
-		for i, e := range reactions {
-			emoji, count, me := e, 0, false
-			for _, r := range m.Reactions {
-				if r.Emoji.ID == "" && strings.TrimSuffix(r.Emoji.Name, "\ufe0f") == strings.TrimSuffix(e, "\ufe0f") {
-					emoji, count, me = r.Emoji.Name, r.Count, r.Me
-					break
-				}
-			}
-			a.chip(margin+i*201, 1216, 182, emoji, count, me, func() { a.reaction(emoji) })
+		for i, e := range a.reactionBar() {
+			emoji, count, me := reactionCount(m, e)
+			a.chip(margin+i*176, 1216, 159, emoji, count, me, func() { a.reaction(emoji) })
 		}
+		a.tool("addReaction", 978, 1248, 51, func() { a.openReactions(*m) })
 	}
 	var row []button
 	if reply != nil {

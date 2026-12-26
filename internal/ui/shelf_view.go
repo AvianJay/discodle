@@ -47,18 +47,9 @@ func (a *App) shelfView() {
 	if s.from != "messages" {
 		first = tr("Recent")
 	}
-	a.round(margin, 169, space, 96, 37, mist)
-	for i, label := range []string{first, tr("All chats"), tr("Bookmarks"), tr("Drafts")} {
-		w := space / 4
-		x := margin + i*w
-		tone := uint8(black)
-		if s.tab == shelfTab(i) {
-			a.round(x+6, 175, w-12, 84, 32, black)
-			tone = white
-		}
-		a.center(x+w/2, 228, -31, label, tone)
-		a.hit(x, 166, w, 102, func() { a.shelfTab(shelfTab(i)) })
-	}
+	a.tabs(169, [4]string{first, tr("All chats"), tr("Bookmarks"), tr("Drafts")}, int(s.tab), func(i int) {
+		a.shelfTab(shelfTab(i))
+	})
 	top, height, per := 283, 146, 7
 	if !s.recent() && s.tab != draftsTab {
 		a.findBar(typing)

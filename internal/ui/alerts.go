@@ -53,7 +53,7 @@ func (a *App) reading(channel string) bool {
 	}
 	switch a.screen {
 	case "messages", "compose", "detail", "photo", "actions", "poll", "modal", "modalEdit", "link", "pictures", "picture",
-		"post", "deletePost", "profile", "info", "pins", "command", "argument", "choice", "apps", "phrases", "phraseEdit":
+		"post", "deletePost", "profile", "info", "pins", "command", "argument", "choice", "apps", "phrases", "phraseEdit", "reactions":
 		return true
 	case "shelf", "excerpt":
 		return a.shelf.from == "messages"

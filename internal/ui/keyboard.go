@@ -81,7 +81,7 @@ func (a *App) shortcutStrip(top int) {
 	a.fill(0, top, Width, keyTop-top, white)
 	a.fill(0, top, Width, 2, light)
 	if a.keyboard == "emoji" {
-		for i, title := range []string{tr("Popular"), tr("Faces"), tr("Nature"), tr("Food")} {
+		for i, title := range emojiLabels() {
 			x := 16 + i*260
 			if a.emojiPage == i {
 				a.round(x+8, top+26, 244, 88, 44, mist)
@@ -215,16 +215,25 @@ func (a *App) qwerty() {
 		}
 	}
 }
+
+// The keyboard and the reaction sheet use the same four sets, each with
+// forty single-code-point pictures that the bundled font can draw.
+var emojiSets = [4][4]string{
+	{"😀😂🙂😍🥰😅😉😎🤔😮", "😢😴🙃😭😆😬😇😋🥳😐", "👍👎👏🙌🙏👋💪🤝👀🤍", "❤💯✨🔥🎉🌙⭐✅🌿☕"},
+	{"😃😄😁🤣😊😌😗😘😚😜", "🤗🤩😏😒😞😔😟😕😖😣", "😫🥺😤😡😳😱😨😓😪😷", "🤐😵🤯🤠👻💀🤖👽😺😹"},
+	{"🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯", "🦁🐮🐷🐸🐵🐔🐧🐥🐦🦉", "🐝🐛🦋🐌🐞🐢🐙🐬🐟🐳", "🌲🌵🌻🌷🌸🌼🍀🍂🍁🌈"},
+	{"🍏🍎🍐🍊🍋🍌🍉🍇🍓🍒", "🍍🥝🍅🥑🥕🍞🥐🥨🍳🧀", "🍔🍟🍕🌮🍜🍣🍙🍛🍝🥟", "🍦🍩🍪🍰🍫🍭🍵🍺🍷🍹"},
+}
+
+func emojiLabels() [4]string {
+	return [4]string{tr("Popular"), tr("Faces"), tr("Nature"), tr("Food")}
+}
+
 func (a *App) symbols() {
 	rows := [4]string{"1234567890", "!@#$%^&*()", "-_=+[]{}:;", ".,?/|\\'\"`~<>"}
 	switch a.keyboard {
 	case "emoji":
-		rows = [4][4]string{
-			{"😀😂🙂😍🥰😅😉😎🤔😮", "😢😴🙃😭😆😬😇😋🥳😐", "👍👎👏🙌🙏👋💪🤝👀🤍", "❤💯✨🔥🎉🌙⭐✅🌿☕"},
-			{"😃😄😁🤣😊😌😗😘😚😜", "🤗🤩😏😒😞😔😟😕😖😣", "😫🥺😤😡😳😱😨😓😪😷", "🤐😵🤯🤠👻💀🤖👽😺😹"},
-			{"🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯", "🦁🐮🐷🐸🐵🐔🐧🐥🐦🦉", "🐝🐛🦋🐌🐞🐢🐙🐬🐟🐳", "🌲🌵🌻🌷🌸🌼🍀🍂🍁🌈"},
-			{"🍏🍎🍐🍊🍋🍌🍉🍇🍓🍒", "🍍🥝🍅🥑🥕🍞🥐🥨🍳🧀", "🍔🍟🍕🌮🍜🍣🍙🍛🍝🥟", "🍦🍩🍪🍰🍫🍭🍵🍺🍷🍹"},
-		}[a.emojiPage]
+		rows = emojiSets[a.emojiPage]
 	case "符":
 		rows = [4]string{"，。！？、：；～…—", "「」『』（）【】《》", "〈〉“”‘’．·／＊", "＠＃％＆＋－＝＿×÷"}
 	}

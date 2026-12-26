@@ -66,6 +66,7 @@ type library struct {
 	TextSize   int          `json:",omitempty"`
 	NoSwipes   bool         `json:",omitempty"`
 	Bookmarks  []passage    `json:",omitempty"`
+	Shortcuts  [5]string    `json:",omitzero"`
 	// Zone is a time zone chosen by hand; Home is what the account uses.
 	Zone  string            `json:",omitempty"`
 	Home  home              `json:",omitzero"`
@@ -175,6 +176,7 @@ type App struct {
 	composer
 	sessionDrafts               []savedDraft
 	phrases                     phraseState
+	picker                      reactionPicker
 	readingFrom, resizeAnchor   string
 	shelf                       shelfState
 	jump                        jump
@@ -468,6 +470,7 @@ func (a *App) resetViews() {
 	a.archive, a.cursors = nil, nil
 	a.composer, a.sheet, a.command = composer{}, sheetState{}, commandState{}
 	a.sessionDrafts, a.phrases = nil, phraseState{}
+	a.picker = reactionPicker{}
 	a.readingFrom, a.resizeAnchor = "", ""
 	a.clearJump()
 	a.awaiting, a.chores, a.typing = nil, choreList{}, nil
@@ -789,17 +792,16 @@ const (
 func (a *App) reaction(emoji string) {
 	id := a.room.ID
 	m := a.selected
-	add := true
-	for _, r := range m.Reactions {
-		if r.Emoji.ID == "" && r.Emoji.Name == emoji {
-			add = !r.Me
-		}
+	if isPrivate(m) || emoji == "" || m.ChannelID != "" && m.ChannelID != id {
+		return
 	}
+	emoji, _, me := reactionCount(&m, emoji)
+	add := !me
 	a.write("Updating reaction…", unconfirmed, func(_ context.Context, api *client.Client) func() {
 		err := api.React(id, m.ID, emoji, add)
 		return func() {
 			if err != nil {
-				a.fail(err)
+				a.refused(err, "Discord did not let you change this reaction.")
 				return
 			}
 			a.offline = false
@@ -825,6 +827,9 @@ func (a *App) reaction(emoji string) {
 			m.Reactions = rr
 			a.selected = m
 			a.replacePost(m)
+			if a.screen == "reactions" {
+				a.closeReactions()
+			}
 			a.save()
 		}
 	})

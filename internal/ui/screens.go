@@ -78,6 +78,8 @@ func (a *App) Render() *image.Gray {
 		a.shelfView()
 	case "excerpt":
 		a.excerptView()
+	case "reactions":
+		a.reactionsView()
 	case "place":
 		a.placeSettings()
 	case "zones":
@@ -192,6 +194,21 @@ func (a *App) top(title, action string, back, run func()) {
 	}
 	a.fill(0, 145, Width, 2, light)
 }
+func (a *App) tabs(y int, labels [4]string, current int, selectTab func(int)) {
+	a.round(margin, y, space, 96, 37, mist)
+	for i, label := range labels {
+		w := space / len(labels)
+		x := margin + i*w
+		tone := uint8(black)
+		if i == current {
+			a.round(x+6, y+6, w-12, 84, 32, black)
+			tone = white
+		}
+		a.center(x+w/2, y+59, -31, label, tone)
+		a.hit(x, y-3, w, 102, func() { selectTab(i) })
+	}
+}
+
 func (a *App) pager(x, w, cy int, vertical bool, center string, prev, next func()) {
 	a.pageActions(cy, vertical, prev, next)
 	left, right, first, last := "back", "forward", tr("Prev"), tr("Next")
