@@ -3,6 +3,7 @@ package audio
 import (
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -55,6 +56,24 @@ func field(xml, name string) string {
 		return ""
 	}
 	return strings.TrimSpace(value)
+}
+
+// favour orders the headsets by who is to be used first. If the first one is
+// connected already, it is most likely on somebody's ears, and only stands
+// back behind one that was asked for just now.
+func favour(bonds []bond, choice address, only, connected bool) []bond {
+	at := slices.IndexFunc(bonds, func(b bond) bool { return b.addr == choice })
+	if at < 0 {
+		return bonds
+	}
+	if only {
+		return bonds[at : at+1]
+	}
+	out, place := slices.Delete(slices.Clone(bonds), at, at+1), 0
+	if connected && at > 0 {
+		place = 1
+	}
+	return slices.Insert(out, place, bonds[at])
 }
 
 var errNoHeadset = errors.New("audio: no paired headset")

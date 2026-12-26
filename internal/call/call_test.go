@@ -145,12 +145,29 @@ type room struct {
 	last      *headset
 	breakNext bool
 	slow      chan struct{} // giving a device back waits for this
+	patient   bool          // waits for headphones until it is told to stop
+	released  int
+}
+
+func (r *room) Release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.open != 0 {
+		panic("released with an open device")
+	}
+	r.released++
 }
 
 func (r *room) Open(ctx context.Context, microphone, search bool) (audio.Device, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.opened, r.searched = append(r.opened, microphone), append(r.searched, search)
+	if r.patient {
+		r.mu.Unlock()
+		<-ctx.Done()
+		r.mu.Lock()
+		return nil, ctx.Err()
+	}
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -319,8 +336,49 @@ func TestCallListens(t *testing.T) {
 	if got := s.lobby.calls(); !reflect.DeepEqual(got, []string{"14/33 mute", "14/"}) {
 		t.Errorf("asked for %v", got)
 	}
-	if s.room.open != 0 || !reflect.DeepEqual(s.awake, []bool{true, false}) {
-		t.Errorf("%d devices left open, awake %v", s.room.open, s.awake)
+	if s.room.open != 0 || s.room.released != 1 || !reflect.DeepEqual(s.awake, []bool{true, false}) {
+		t.Errorf("%d devices left open, released %d times, awake %v", s.room.open, s.room.released, s.awake)
+	}
+}
+
+// What the machine keeps ready between two devices stays until the call ends,
+// also if that is in the middle of looking for headphones.
+func TestCallReleases(t *testing.T) {
+	t.Parallel()
+	s := newScene(t, nil)
+	s.connected()
+	released := func() int {
+		s.room.mu.Lock()
+		defer s.room.mu.Unlock()
+		return s.room.released
+	}
+	opened := func(n int) func() bool {
+		return func() bool {
+			s.room.mu.Lock()
+			defer s.room.mu.Unlock()
+			return len(s.room.opened) >= n
+		}
+	}
+	s.until("sound", func(st Status) bool { return st.Sound == Playing })
+	s.Microphone(true)
+	s.until("microphone", func(st Status) bool { return st.Sound == WithVoice })
+	s.Microphone(false)
+	s.until("sound again", func(st Status) bool { return st.Sound == Playing })
+	s.Reopen() // with other headphones
+	eventually(t, "opened anew", opened(4))
+	s.until("sound from the others", func(st Status) bool { return st.Sound == Playing })
+	if n := released(); n != 0 {
+		t.Fatalf("released %d times in the middle of the call", n)
+	}
+	s.room.mu.Lock()
+	s.room.patient = true
+	s.room.mu.Unlock()
+	s.Reopen()
+	eventually(t, "waits for headphones", opened(5))
+	s.Leave()
+	s.over()
+	if n := released(); n != 1 {
+		t.Errorf("released %d times", n)
 	}
 }
 

@@ -9,7 +9,7 @@ Library scriptlet or optional KUALA menu
     ├─ one request at a time → HTTPS discord.com/api/v10
     ├─ foreground events → WSS gateway.discord.gg → bounded UI queue
     ├─ a call → WSS and UDP to a voice server at *.discord.media → jitter buffers → mix
-    ├─ its sound → GStreamer mixersink → firmware's A2DP, or kernel SCO ↔ headset
+    ├─ its sound ↔ kernel's Bluetooth ↔ headphones (A2DP, HFP), else GStreamer mixersink → firmware's A2DP
     ├─ visible icons only → HTTPS cdn.discordapp.com (no account header)
     ├─ manual preview → HTTPS cdn.discordapp.com/attachments/ (no account header)
     ├─ explicit link tap → window unmapped → LIPC appmgrd start app://com.lab126.browser?url=…
@@ -116,6 +116,8 @@ The current and previous gray pages use about 2.96 MiB total at PW4 geometry. Th
 [Inter](https://github.com/google/fonts/tree/main/ofl/inter) text (weight 460, optical size 16) and strong (690, 18) handle common Latin text. Missing glyphs fall back to bundled [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc) and [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji), read via `ReaderAt` at weight 500. All four are static instances generated with `fonttools varLib.instancer`. Their OFL notices are alongside them. `tools/build_ime.py` regenerates the packed tone and phrase dictionary from pinned MIT-licensed McBopomofo data. The KPM package also carries Go runtime and dependency notices.
 
 ## Verification record
+
+- After 0.5.0, one Bluetooth connection for the whole call and the list of headphones: ran [in a virtual machine](voice.md#verification) with the Kindle's version of the kernel and pretended headphones, not on a Kindle. `go vet ./...` and `go test ./...` passed natively, the tests for Linux and the race detector under WSL, and the program builds and vets for ARMv7.
 
 - 0.5.0, voice channels: see [the table and the lists](voice.md#verification) of what was tried on a PW4, with a real account and with mocks.
 - 0.4.0: tests cover leaving during every kind of job, waiting for a network, waking, the order of time zones and languages, the full translation, line breaking, headings, slanted text and large emoji, editing, deleting and pinning with and without permission, the mention list and who it notifies, commands from the list to the private answer, profiles, info pages, pins and the typing line. All fictional pages were drawn in English and Traditional Chinese and checked for overlapping text. `go vet ./...`, `go test ./...` and the race detector (under WSL) passed, and the program builds and vets for ARMv7. **Not checked:** a Kindle, a real account, and the shape of real responses from the endpoints for profiles, commands and typing.

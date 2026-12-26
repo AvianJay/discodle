@@ -34,6 +34,13 @@ var (
 // Format of the samples a device plays: signed, 16 bits, interleaved.
 type Format struct{ Rate, Channels int }
 
+// Headset is one that this machine is paired with.
+type Headset struct {
+	ID, Name  string // ID means nothing anywhere else
+	Connected bool
+	Chosen    bool // the one to use
+}
+
 // Device plays a call and, if it has a microphone, records for it. It is also
 // the clock: nothing else in a call decides when the next samples are due.
 type Device interface {

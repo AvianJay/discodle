@@ -201,6 +201,14 @@ func TestServiceDiscovery(t *testing.T) {
 	if _, ok := findService([]byte{0x35, 0x00}); ok {
 		t.Error("found a service in nothing")
 	}
+	for _, empty := range [][]byte{nil, {0x35, 0x00}, {0x36, 0x00, 0x00}} {
+		if anyRecord(empty) {
+			t.Errorf("found a record in % x", empty)
+		}
+	}
+	if !anyRecord(whole) || !anyRecord(whole[:len(whole)-1]) {
+		t.Error("overlooked a record")
+	}
 	// Damaged answers must neither crash nor hang.
 	for i := range whole {
 		findService(whole[:i])

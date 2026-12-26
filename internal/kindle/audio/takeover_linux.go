@@ -13,9 +13,9 @@ import (
 )
 
 // The firmware's Bluetooth service plays to headphones but has no way to
-// record from them. For a call with a microphone it is switched off through
-// its own property, as the Bluetooth switch in Settings does, and switched on
-// again afterwards. No file of the system is changed.
+// record from them. For a call it is switched off through its own property, as
+// the Bluetooth switch in Settings does, and switched on again afterwards. No
+// file of the system is changed.
 
 // toolPath is all of the environment that the firmware's tools get to see.
 var toolPath = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
@@ -73,16 +73,18 @@ func borrow() *loan {
 
 // takeover uses the chip while the firmware's service is off.
 type takeover struct {
-	loan  *loan
-	taken bool
-	hw    hardware
-	local address
-	peer  bond
-	port  *uart
-	ctl   *control
-	index uint16
-	awake *os.File
-	trace func(string)
+	loan   *loan
+	taken  bool
+	began  time.Time // when the service was told to go
+	early  bool      // it was connected to headphones until then
+	folder string    // of the firmware, with what it knows about headsets
+	local  address
+	bonds  []bond // the headsets that the Kindle is paired with, the latest first
+	port   *uart
+	ctl    *control
+	index  uint16
+	awake  *os.File
+	trace  func(string)
 }
 
 func (t *takeover) step(format string, args ...any) { t.trace(fmt.Sprintf(format, args...)) }
@@ -103,10 +105,28 @@ func holdLatency() (*os.File, error) {
 	return f, nil
 }
 
-var (
-	errVoiceView = errors.New("audio: Bluetooth is in use by VoiceView")
-	errAway      = errors.New("audio: headset not reachable")
-)
+var errVoiceView = errors.New("audio: Bluetooth is in use by VoiceView")
+
+// pairings reads what the firmware's service knows: the address of the Kindle
+// and its headsets, the latest first.
+func pairings(folder string) (local address, bonds []bond, err error) {
+	config, err := os.ReadFile(filepath.Join(folder, "bt_config.xml"))
+	if err != nil {
+		return local, nil, err
+	}
+	var ok bool
+	if local, ok = parseAdapter(config); !ok {
+		return local, nil, errors.New("audio: no Bluetooth address")
+	}
+	devices, err := os.ReadFile(filepath.Join(folder, "bt_devices.xml"))
+	if err != nil {
+		return local, nil, err
+	}
+	if bonds = parseBonds(devices); len(bonds) == 0 {
+		return local, nil, errNoHeadset
+	}
+	return local, bonds, nil
+}
 
 // begin takes the chip over. On an error everything is already undone.
 func (t *takeover) begin(ctx context.Context) (err error) {
@@ -119,29 +139,17 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 	if mode, err := lipc(patience, getProp, btfd, "currentBTOperatingMode"); err != nil || mode != "2" {
 		return errVoiceView
 	}
-	t.hw = hw
-	config, err := os.ReadFile(filepath.Join(hw.state, "bt_config.xml"))
-	if err != nil {
+	t.folder = hw.state
+	if t.local, t.bonds, err = pairings(t.folder); err != nil {
 		return err
 	}
-	var ok bool
-	if t.local, ok = parseAdapter(config); !ok {
-		return errors.New("audio: no Bluetooth address")
-	}
-	devices, err := os.ReadFile(filepath.Join(hw.state, "bt_devices.xml"))
-	if err != nil {
-		return err
-	}
-	bonds := parseBonds(devices)
-	if len(bonds) == 0 {
-		return errNoHeadset
-	}
-	t.peer = bonds[0]
 	patch, err := os.ReadFile(hw.patch)
 	if err != nil {
 		return err
 	}
-	t.step("switching the stock service off")
+	t.early = outputReady()
+	t.step("switching the stock service off; headphones were connected: %v", t.early)
+	t.began = time.Now()
 	if err := t.loan.take(ctx); err != nil {
 		return err
 	}
@@ -161,6 +169,10 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 	if t.port, err = openUART(hw.port); err != nil {
 		return err
 	}
+	if err := t.port.wake(ctx); err != nil {
+		return err
+	}
+	t.step("the chip answers")
 	if err := t.port.load(ctx, patch, t.local); err != nil {
 		return err
 	}
@@ -171,9 +183,10 @@ func (t *takeover) begin(ctx context.Context) (err error) {
 	if t.index, err = t.port.attach(); err != nil {
 		return err
 	}
-	if err := t.ctl.prepare(ctx, t.index, t.local, t.peer); err != nil {
+	if err := t.ctl.prepare(ctx, t.index, t.local, t.bonds); err != nil {
 		return err
 	}
+	_ = lead(t.index)
 	// Synchronous audio goes over the serial port instead of the chip's own
 	// audio pins, which are not connected to anything here.
 	if err := hciCommand(t.index, vscSCO, []byte{1, 2, 0, 1, 1}); err != nil {
@@ -204,42 +217,4 @@ func (t *takeover) end() error {
 	}
 	t.step("switching the stock service on")
 	return t.loan.give()
-}
-
-// services asks the headset how it can carry a call.
-func (t *takeover) services(ctx context.Context) (handsFree, headset service, err error) {
-	conn, err := dialL2CAP(ctx, t.peer.addr, 1)
-	if err != nil {
-		return handsFree, headset, fmt.Errorf("%w: %w", errAway, err)
-	}
-	defer conn.Close()
-	ask := func(id, uuid uint16) (service, error) {
-		var records, cont []byte
-		for range 16 {
-			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-			if _, err := conn.Write(sdpQuery(id, uuid, cont)); err != nil {
-				return service{}, err
-			}
-			b := make([]byte, 2048)
-			n, err := conn.Read(b)
-			if err != nil {
-				return service{}, err
-			}
-			part, next, err := sdpAnswer(id, b[:n])
-			if err != nil {
-				return service{}, err
-			}
-			records = append(records, part...)
-			if cont = append([]byte(nil), next...); len(cont) == 0 {
-				break
-			}
-		}
-		s, _ := findService(records)
-		return s, nil
-	}
-	if handsFree, err = ask(1, uuidHandsFree); err != nil {
-		return handsFree, headset, err
-	}
-	headset, err = ask(2, uuidHeadset)
-	return handsFree, headset, err
 }

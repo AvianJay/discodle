@@ -5,11 +5,13 @@ import (
 	"errors"
 )
 
-// A minimal Service Discovery Protocol client: enough to ask a headset on
-// which RFCOMM channel it offers hands-free or headset audio.
+// A minimal Service Discovery Protocol client: enough to ask a headset whether
+// it plays music, and on which RFCOMM channel it offers hands-free or headset
+// audio.
 
 const (
 	uuidHeadset   = 0x1108 // HSP, the side with the ears
+	uuidSink      = 0x110b // A2DP, the same
 	uuidHandsFree = 0x111e // HFP, the same
 	uuidRFCOMM    = 0x0003
 )
@@ -113,6 +115,12 @@ func parseElements(b []byte, depth int) ([]element, error) {
 		b = b[n+size:]
 	}
 	return out, nil
+}
+
+// anyRecord is true if an answer holds a record, even one that cannot be read.
+func anyRecord(records []byte) bool {
+	outer, err := parseElements(records, 0)
+	return err != nil || len(outer) == 1 && len(outer[0].value) > 0
 }
 
 // service is what a record says about one way to reach the headset.

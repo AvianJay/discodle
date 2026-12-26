@@ -32,6 +32,7 @@ const (
 	vscSCO       = 0xfc1c
 	vscMini      = 0xfc2e
 	vscLaunchRAM = 0xfc4e
+	vscPriority  = 0xfc57
 )
 
 func poke(path, value string) error {
@@ -41,15 +42,6 @@ func poke(path, value string) error {
 	}
 	_, err = f.WriteString(value)
 	return errors.Join(err, f.Close())
-}
-
-func rest(ctx context.Context, d time.Duration) error {
-	select {
-	case <-time.After(d):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // hardware is where the firmware's service was told to find the chip, and the
@@ -102,7 +94,7 @@ func (h hardware) powerUp(ctx context.Context) error {
 	if err := poke(btEnable, "1"); err != nil {
 		return err
 	}
-	return rest(ctx, 300*time.Millisecond)
+	return rest(ctx, 100*time.Millisecond)
 }
 
 func powerDown() error {
@@ -236,16 +228,20 @@ func (u *uart) command(op uint16, params []byte, limit time.Duration) ([]byte, e
 	}
 }
 
-// load brings the chip from power-on to a patched, fast and addressed state.
-func (u *uart) load(ctx context.Context, patch []byte, local address) error {
-	u.flush()
-	if _, err := u.command(hciReset, nil, time.Second); err != nil {
-		// The first bytes after power-on may be lost.
+// wake resets the chip as soon as it listens. The first bytes after it got
+// power may be lost, so this asks again and again.
+func (u *uart) wake(ctx context.Context) error {
+	for until := time.Now().Add(3 * time.Second); ; {
 		u.flush()
-		if _, err = u.command(hciReset, nil, 2*time.Second); err != nil {
+		_, err := u.command(hciReset, nil, 200*time.Millisecond)
+		if err == nil || ctx.Err() != nil || time.Now().After(until) {
 			return err
 		}
 	}
+}
+
+// load brings the chip from power-on to a patched, fast and addressed state.
+func (u *uart) load(ctx context.Context, patch []byte, local address) error {
 	rate := binary.LittleEndian.AppendUint32([]byte{0, 0}, fastBaud)
 	faster := func() error {
 		if _, err := u.command(vscBaud, rate, time.Second); err != nil {
@@ -285,12 +281,8 @@ func (u *uart) load(ctx context.Context, patch []byte, local address) error {
 	if err := u.speed(resetBaud); err != nil {
 		return err
 	}
-	u.flush()
-	if _, err := u.command(hciReset, nil, time.Second); err != nil {
-		u.flush()
-		if _, err = u.command(hciReset, nil, 2*time.Second); err != nil {
-			return err
-		}
+	if err := u.wake(ctx); err != nil {
+		return err
 	}
 	if err := faster(); err != nil {
 		return err

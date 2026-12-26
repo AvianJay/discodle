@@ -3,9 +3,7 @@ package audio
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -15,22 +13,19 @@ import (
 	sound "discodle/internal/audio"
 )
 
-// headset is a call with a Bluetooth headset: its control connection, and one
-// audio link in both directions. The microphone of a headset sends as long as
-// that link exists. While it is closed here, its packets are thrown away as
-// they are, and nothing decodes them.
+// headset is the sound of a call with a Bluetooth headset, one link for both
+// directions. The microphone of a headset sends as long as that link exists.
+// While it is closed here, its packets are thrown away as they are, and
+// nothing decodes them.
 type headset struct {
-	t      takeover
-	serial *os.File
-	sco    int // the socket of the audio link, or -1
-	size   int // of a packet
+	line   *line
+	mute   bool // it is only for listening
+	sco    int  // the socket of the link, or -1
+	size   int  // of a packet
 	codec  int
-	gone   chan struct{} // the control connection is lost
+	trace  func(string)
 	once   sync.Once
 	closed func()
-
-	mu   sync.Mutex // gate, which also writes to serial
-	gate *gateway
 
 	ear  sync.Mutex // held while something recorded exists
 	open bool
@@ -43,155 +38,52 @@ type headset struct {
 	count struct{ got, made, dropped int }
 }
 
-// openHeadset takes Bluetooth over and connects the headset that the Kindle
-// is paired with. Closing the device gives Bluetooth back.
-func openHeadset(ctx context.Context, chip *loan, trace func(string), button, closed func()) (h *headset, err error) {
-	h = &headset{t: takeover{loan: chip, trace: trace}, sco: -1, gone: make(chan struct{}), closed: closed}
-	if err := h.t.begin(ctx); err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			h.closed = func() {}
-			err = errors.Join(err, h.Close())
-			h = nil
-		}
-	}()
-	var hf, hs service
-	for try := 0; ; try++ {
-		if hf, hs, err = h.t.services(ctx); err == nil {
-			break
-		}
-		// The headset may still be saying goodbye to the old connection.
-		if try == 3 || ctx.Err() != nil {
-			return h, err
-		}
-		h.t.step("headset not ready yet: %v", err)
-		if err := rest(ctx, 1500*time.Millisecond); err != nil {
-			return h, err
-		}
-	}
-	h.t.step("hands-free channel %d version %x features %x, headset channel %d version %x",
-		hf.channel, hf.version, hf.features, hs.channel, hs.version)
-	switch {
-	case hf.channel != 0:
-		err = h.handsFree(ctx, hf, button)
-	case hs.channel != 0:
-		err = h.plain(ctx, hs, button)
-	default:
-		err = errors.New("audio: the headset has no microphone profile")
-	}
-	if err != nil {
-		return h, err
-	}
-	go h.listen()
-	h.t.step("audio link is up: codec %d, packets of %d bytes", h.codec, h.size)
-	return h, nil
-}
+func (h *headset) step(format string, args ...any) { h.trace(fmt.Sprintf(format, args...)) }
 
-func (h *headset) dial(ctx context.Context, channel uint8, wideband bool, button func()) error {
-	conn, err := dialRFCOMM(ctx, h.t.peer.addr, channel)
-	if err != nil {
-		return fmt.Errorf("%w: control connection: %w", errAway, err)
+// begin tells the headset that there is a call, and opens the link. The older
+// profile knows no more than that link.
+func (h *headset) begin(ctx context.Context, local, peer address, handsFree bool) error {
+	if !handsFree {
+		return h.link(ctx, local, peer, codecCVSD)
 	}
-	h.serial = conn
-	h.gate = newGateway(wideband, func(s string) error {
-		_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		_, err := conn.Write([]byte("\r\n" + s + "\r\n"))
-		return err
-	})
-	h.gate.button = button
-	return nil
-}
-
-// until reads and answers commands until a condition holds.
-func (h *headset) until(limit time.Duration, done func() bool) error {
-	end := time.Now().Add(limit)
-	b := make([]byte, 512)
-	for !done() {
-		_ = h.serial.SetReadDeadline(end)
-		n, err := h.serial.Read(b)
-		if err != nil {
-			return err
-		}
-		if err := h.gate.feed(b[:n]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *headset) handsFree(ctx context.Context, s service, button func()) error {
-	if err := h.dial(ctx, s.channel, true, button); err != nil {
+	want, choose := codecCVSD, false
+	if err := h.line.with(func(g *gateway) error {
+		want, choose = g.prefer(), g.negotiates()
+		return g.callActive(true)
+	}); err != nil {
 		return err
 	}
-	if err := h.until(10*time.Second, func() bool { return h.gate.ready }); err != nil {
-		return fmt.Errorf("audio: hands-free set-up: %w", err)
-	}
-	h.t.step("hands-free ready: features %x, codecs %v", h.gate.features, h.gate.codecs)
-	// Some headsets send a few more settings first.
-	_ = h.until(400*time.Millisecond, func() bool { return false })
-	if err := h.gate.callActive(true); err != nil {
-		return err
-	}
-	if !h.gate.negotiates() {
-		return h.link(ctx, codecCVSD)
-	}
-	want := h.gate.prefer()
 	for {
-		err := h.gate.propose(want)
-		if err == nil {
-			err = h.until(4*time.Second, func() bool { return h.gate.chosen == want })
+		if choose {
+			err := h.line.with(func(g *gateway) error { return g.propose(want) })
+			if err == nil {
+				err = h.line.until(ctx, codecLimit, func(g *gateway) bool { return g.chosen == want })
+			}
+			if err != nil {
+				return fmt.Errorf("audio: no agreement on a codec: %w", err)
+			}
 		}
-		if err != nil {
-			return fmt.Errorf("audio: no agreement on a codec: %w", err)
-		}
-		if err = h.link(ctx, want); err == nil || want == codecCVSD || ctx.Err() != nil {
+		err := h.link(ctx, local, peer, want)
+		if err == nil || want == codecCVSD || ctx.Err() != nil {
 			return err
 		}
 		// Every headset can do the older codec.
-		h.t.step("trying narrow band: %v", err)
+		h.step("trying narrow band: %v", err)
 		want = codecCVSD
 	}
 }
 
-// plain is the older Headset Profile, which has no set-up at all.
-func (h *headset) plain(ctx context.Context, s service, button func()) error {
-	if err := h.dial(ctx, s.channel, false, button); err != nil {
-		return err
-	}
-	return h.link(ctx, codecCVSD)
-}
-
-func (h *headset) link(ctx context.Context, codec int) (err error) {
+func (h *headset) link(ctx context.Context, local, peer address, codec int) (err error) {
 	voice := uint16(voiceCVSD)
 	if codec == codecMSBC {
 		voice = voiceTransparent
 	}
-	if h.sco, h.size, err = dialSCO(ctx, h.t.local, h.t.peer.addr, voice); err != nil {
+	if h.sco, h.size, err = dialSCO(ctx, local, peer, voice); err != nil {
 		return fmt.Errorf("audio: no audio link: %w", err)
 	}
 	h.codec, h.size = codec, min(h.size&^1, msbcPacket)
+	h.step("audio link is up: codec %d, packets of %d bytes", h.codec, h.size)
 	return nil
-}
-
-// listen answers the headset during the call.
-func (h *headset) listen() {
-	defer close(h.gone)
-	b := make([]byte, 512)
-	_ = h.serial.SetReadDeadline(time.Time{})
-	for {
-		n, err := h.serial.Read(b)
-		if err != nil {
-			return
-		}
-		h.mu.Lock()
-		err = h.gate.feed(b[:n])
-		h.mu.Unlock()
-		if err != nil {
-			return
-		}
-	}
 }
 
 func (h *headset) rate() int {
@@ -202,12 +94,18 @@ func (h *headset) rate() int {
 }
 
 func (h *headset) Format() sound.Format { return sound.Format{Rate: h.rate(), Channels: 1} }
-func (h *headset) Microphone() int      { return h.rate() }
+
+func (h *headset) Microphone() int {
+	if h.mute {
+		return 0
+	}
+	return h.rate()
+}
 
 func (h *headset) Listen(open bool) {
 	h.ear.Lock()
 	defer h.ear.Unlock()
-	if h.open = open; !open {
+	if h.open = open && !h.mute; !h.open {
 		clear(h.in.buf[:cap(h.in.buf)])
 		h.in = msbcDecoder{}
 		clear(h.pcm[:cap(h.pcm)])
@@ -225,7 +123,7 @@ func (h *headset) Run(ctx context.Context, fill, heard func([]int16)) error {
 	}
 	last := time.Now()
 	defer func() {
-		h.t.step("%d packets came in, %d were made up, %d did not get out", h.count.got, h.count.made, h.count.dropped)
+		h.step("%d packets came in, %d were made up, %d did not get out", h.count.got, h.count.made, h.count.dropped)
 	}()
 	p := []unix.PollFd{{Fd: int32(h.sco), Events: unix.POLLIN}}
 	for ctx.Err() == nil {
@@ -246,10 +144,8 @@ func (h *headset) Run(ctx context.Context, fill, heard func([]int16)) error {
 		}
 		now := time.Now()
 		if got == 0 {
-			select {
-			case <-h.gone:
+			if h.line.lost() {
 				return sound.ErrLost
-			default:
 			}
 			if now.Sub(last) > 4*time.Second {
 				if h.count.got == 0 {
@@ -332,22 +228,19 @@ func hurry() func() {
 	}
 }
 
+// Close ends the call, but leaves the headset connected.
 func (h *headset) Close() error {
-	var err error
 	h.once.Do(func() {
 		if h.sco >= 0 {
 			_ = unix.Close(h.sco)
 		}
-		if h.serial != nil {
-			h.mu.Lock()
-			if h.gate.ready {
-				_ = h.gate.callActive(false)
+		_ = h.line.with(func(g *gateway) error {
+			if !g.ready {
+				return nil
 			}
-			h.mu.Unlock()
-			_ = h.serial.Close()
-		}
-		err = h.t.end()
+			return g.callActive(false)
+		})
 		h.closed()
 	})
-	return err
+	return nil
 }

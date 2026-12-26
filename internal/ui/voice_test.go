@@ -57,17 +57,39 @@ func (l *phone) Microphone(on bool)  { l.note("microphone %v", on); l.status.Mic
 func (l *phone) Hold(on bool)        { l.note("hold %v", on) }
 func (l *phone) Set(s call.Settings) { l.note("set %d %d %d", s.Volume, s.Mode, s.Sensitivity) }
 func (l *phone) Retry()              { l.note("retry") }
+func (l *phone) Reopen()             { l.note("reopen") }
 
 // last forgets the log and returns it.
 func (l *phone) last() string { s := strings.Join(l.log, ", "); l.log = nil; return s }
 
 type speakers struct {
 	call.Outlet
-	mic bool
+	mic   bool
+	pairs *pairs
+}
+
+// pairs are the headphones that the Kindle knows.
+type pairs struct {
+	list []audio.Headset
+	log  []string
 }
 
 func (s speakers) Microphone() bool { return s.mic }
 func (speakers) Awake(bool)         {}
+func (s speakers) Headsets() []audio.Headset {
+	if s.pairs == nil {
+		return nil
+	}
+	return slices.Clone(s.pairs.list)
+}
+func (s speakers) Choose(id string, only bool) {
+	if s.pairs != nil {
+		s.pairs.log = append(s.pairs.log, fmt.Sprint(id, " ", only))
+		for i := range s.pairs.list {
+			s.pairs.list[i].Chosen = s.pairs.list[i].ID == id
+		}
+	}
+}
 
 const everything = "36703232" // join, speak and speak freely, see and write
 
@@ -628,5 +650,126 @@ func TestVoiceRoster(t *testing.T) {
 	s.crowd.list = nil
 	if a.CallDue() != nil {
 		t.Error("redraws a page of text")
+	}
+}
+
+// The headphones can be chosen before a call and in the middle of one.
+func TestVoiceHeadsets(t *testing.T) {
+	a, _, l := parlor(t)
+	touch(t, a, "Drawing table")
+	if !shows(a, tr("Bluetooth headphones")) {
+		t.Error("no way to the list")
+	}
+	touch(t, a, tr("Bluetooth headphones"))
+	if a.screen != "headsets" || !shows(a, strings.Fields(tr("Nothing is paired with this Kindle, or its Bluetooth is off."))[0]) {
+		t.Fatal("an empty list says nothing")
+	}
+	renderFixture(t, a, "voice-headsets-none")
+	p := &pairs{list: []audio.Headset{{ID: "a", Name: "Over-ear", Connected: true, Chosen: true}, {ID: "b", Name: "Clip"}}}
+	a.Outlet = speakers{mic: true, pairs: p}
+	a.Tap(1002, 75) // look again
+	if !shows(a, "Over-ear") || !shows(a, tr("Tap to use")) {
+		t.Error("does not look again")
+	}
+	renderFixture(t, a, "voice-headsets")
+	touch(t, a, "Clip")
+	if a.db.Voice.Headset != "b" || !slices.Equal(p.log, []string{"b true"}) {
+		t.Errorf("%q %q", a.db.Voice.Headset, p.log)
+	}
+	p.list[0].Connected = false
+	a.Tap(64, 75)
+	a.openVoice(a.voice.atServer, a.voice.at)
+	if a.screen != "call" || !shows(a, "Clip") {
+		t.Error("does not say what will be used")
+	}
+	touch(t, a, "Clip")
+	if !shows(a, tr("For the next call")) {
+		t.Error("does not say when")
+	}
+	a.Tap(64, 75)
+	touch(t, a, tr("Join and listen"))
+	l.last()
+	l.status.Phase = call.Connected
+	l.status.Sound = call.Opening
+	a.OnCall()
+	if !shows(a, tr("Connecting the headphones. This takes some seconds…")) {
+		t.Error("does not say why there is no sound")
+	}
+	touch(t, a, tr("Connecting the headphones. This takes some seconds…"))
+	if !shows(a, tr("Looking for it…")) {
+		t.Error("the list does not say what goes on")
+	}
+	// The page follows the call.
+	p.list[1].Connected = true
+	l.status.Sound = call.Playing
+	if !a.OnCall() || !shows(a, tr("Connected")) {
+		t.Error("the list does not follow the call")
+	}
+	touch(t, a, "Clip") // in use already
+	if got := l.last(); got != "" {
+		t.Errorf("interrupts the sound for nothing: %s", got)
+	}
+	touch(t, a, "Over-ear")
+	if got := l.last(); got != "reopen" || a.db.Voice.Headset != "a" {
+		t.Errorf("%q", got)
+	}
+	a.Tap(64, 75)
+	l.status.Sound = call.Opening
+	a.OnCall()
+	if !shows(a, tr("Switching…")) {
+		t.Error("does not say that it changes")
+	}
+	p.list[0].Connected, p.list[1].Connected = true, false
+	l.status.Sound, l.status.Microphone = call.WithVoice, true
+	a.OnCall()
+	if !shows(a, "Over-ear  ·  "+tr("Telephone quality")) {
+		t.Error("does not say what is connected")
+	}
+	renderFixture(t, a, "voice-named")
+	p.list[0].Connected = false
+	l.status.Sound, l.status.Trouble = call.Broken, audio.ErrNoDevice
+	a.OnCall()
+	touch(t, a, tr("No headphones found. Turn them on."))
+	if a.screen != "headsets" || !shows(a, tr("No headphones found. Turn them on.")) {
+		t.Error("no way to other headphones")
+	}
+	touch(t, a, "Over-ear") // once more
+	if got := l.last(); got != "reopen" {
+		t.Errorf("%q", got)
+	}
+	// Many of them, and one that did not tell its name.
+	p.list = append(p.list, audio.Headset{ID: "c"})
+	for i := range 9 {
+		p.list = append(p.list, audio.Headset{ID: fmt.Sprint(i), Name: fmt.Sprintf("Headphones with a rather long name, and a number at the end: %d", i)})
+	}
+	a.Tap(1002, 75)
+	if !shows(a, tr("Without a name")) || shows(a, ": 5") {
+		t.Error("the first page")
+	}
+	renderFixture(t, a, "voice-headsets-many")
+	touch(t, a, tr("Next"))
+	if !shows(a, tr("Prev")) || !shows(a, "Headphones with") {
+		t.Error("the second page")
+	}
+	a.move("voiceSet")
+	renderFixture(t, a, "voice-settings-headsets")
+	touch(t, a, tr("Bluetooth headphones"))
+	if a.screen != "headsets" {
+		t.Error("the settings do not lead to the list")
+	}
+	a.Render()
+	a.Tap(64, 75)
+	if a.screen != "voiceSet" {
+		t.Errorf("leads back to %q", a.screen)
+	}
+	// Where the Kindle decides, there is no list.
+	a.Outlet = speakers{pairs: p}
+	a.move("call")
+	if shows(a, "Over-ear") {
+		t.Error("offers a choice that nobody can follow")
+	}
+	a.move("voiceSet")
+	if shows(a, tr("Bluetooth headphones")) {
+		t.Error("offers a choice that nobody can follow")
 	}
 }

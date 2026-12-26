@@ -29,6 +29,9 @@ type Outlet interface {
 	// Open takes headphones that are connected. With search it also calls
 	// for those that are not, which costs power and disturbs the Wi-Fi.
 	Open(ctx context.Context, microphone, search bool) (audio.Device, error)
+	// Release is for the end of the call, when no device is open any more.
+	// What was kept ready for the next one is given back to the machine.
+	Release()
 }
 
 // Link is a connection to a voice server. See voice.Conn.
@@ -377,10 +380,19 @@ func (c *Call) Set(s Settings) {
 // Retry looks for the headphones now rather than at the next attempt.
 func (c *Call) Retry() {
 	c.mu.Lock()
-	reopen := c.reopen
 	broken := c.status.Sound == Broken
 	c.mu.Unlock()
-	if broken && reopen != nil {
+	if broken {
+		c.Reopen()
+	}
+}
+
+// Reopen lets go of the headphones in use, because others were chosen.
+func (c *Call) Reopen() {
+	c.mu.Lock()
+	reopen := c.reopen
+	c.mu.Unlock()
+	if reopen != nil {
 		reopen()
 	}
 }
@@ -407,6 +419,7 @@ func pause(failures int, err error) time.Duration {
 
 // play keeps a sound device open for the length of the call.
 func (c *Call) play() {
+	defer c.opt.Outlet.Release()
 	failures := 0
 	for c.ctx.Err() == nil {
 		ctx, cancel := context.WithCancel(c.ctx)

@@ -149,7 +149,10 @@ pinned sources. Keep [the MIT notice](../assets/mandarin-LICENSE.txt) with it.
    connected, join a channel with a second account in it. Check that both hear each other,
    the marks for speakers, **Mute**, push-to-talk, the button of the headset
    and the volume. Switch the microphone on and off, and the headphones off
-   and on, during the call. Read a text channel meanwhile and look for gaps in
+   and on, during the call, and change to other headphones in the list if there
+   are any. Measure how long each of these takes: since 0.5.0 the headphones stay
+   connected for the whole call, which nobody has tried on a Kindle yet.
+   Read a text channel meanwhile and look for gaps in
    the sound while pages are drawn. Leave with the bar, the power button and
    the power icon. Afterwards the Kindle's Bluetooth must be on and play an
    audio book, and `ps` must show no `gst-launch-0.10`.

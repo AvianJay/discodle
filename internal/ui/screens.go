@@ -75,6 +75,8 @@ func (a *App) Render() *image.Gray {
 		a.callView()
 	case "voiceSet":
 		a.voiceSettingsView()
+	case "headsets":
+		a.headsetsView()
 	}
 	a.drawBanner()
 	a.drawToast()

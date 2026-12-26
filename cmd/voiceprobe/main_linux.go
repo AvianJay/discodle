@@ -19,8 +19,10 @@ import (
 )
 
 func main() {
-	mic := flag.Bool("mic", false, "use the microphone, which takes the Bluetooth chip over for the time")
+	mic := flag.Bool("mic", false, "use the microphone")
 	length := flag.Duration("t", 5*time.Second, "how long")
+	changes := flag.Int("change", 0, "afterwards change so many times between listening and the microphone, for as long each")
+	use := flag.Int("use", 0, "use this one of the headsets that the Kindle is paired with, counted from 1")
 	tone := flag.Float64("tone", 0, "frequency of a tone for the earphones, 0 for silence")
 	level := flag.Float64("level", 2500, "its amplitude, up to 32767")
 	beep := flag.Duration("beep", 0, "switch the tone on and off in this rhythm")
@@ -39,30 +41,51 @@ func main() {
 			defer m.report()
 		}
 	}
-	if err := run(ctx, *mic, *length, *tone, *level, *beep, *out, trace); err != nil {
-		trace("failed: " + err.Error())
-		return
-	}
-	trace("done")
-}
-
-func run(ctx context.Context, mic bool, length time.Duration, tone, level float64, beep time.Duration, out string, trace func(string)) (err error) {
 	outlet := kindle.New()
 	if outlet == nil {
-		return errors.New("this device has no player that Discodle knows")
+		trace("this device has no player that Discodle knows")
+		return
 	}
 	outlet.Trace = trace
 	outlet.Button = func() { trace("button") }
 	trace(fmt.Sprintf("can use a microphone: %v", outlet.Microphone()))
+	// Their names stay out of what this prints.
+	for i, h := range outlet.Headsets() {
+		trace(fmt.Sprintf("headset %d: connected %v, chosen %v", i+1, h.Connected, h.Chosen))
+		if i+1 == *use {
+			outlet.Choose(h.ID, true)
+		}
+	}
 	outlet.Awake(true)
 	defer outlet.Awake(false)
+	defer func() {
+		at := time.Now()
+		outlet.Release()
+		trace(fmt.Sprintf("Bluetooth was given back in %.2f s", time.Since(at).Seconds()))
+	}()
+	for i := 0; i <= *changes && ctx.Err() == nil; i++ {
+		if err := run(ctx, outlet, *mic != (i%2 == 1), *length, *tone, *level, *beep, *out, trace); err != nil {
+			trace("failed: " + err.Error())
+			return
+		}
+	}
+	trace("done")
+}
+
+func run(ctx context.Context, outlet *kindle.Outlet, mic bool, length time.Duration, tone, level float64, beep time.Duration, out string, trace func(string)) (err error) {
+	trace(fmt.Sprintf("opening, with the microphone: %v", mic))
+	asked := time.Now()
 	device, err := outlet.Open(ctx, mic, true)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, device.Close()) }()
+	defer func() {
+		at := time.Now()
+		err = errors.Join(err, device.Close())
+		trace(fmt.Sprintf("closed in %.2f s", time.Since(at).Seconds()))
+	}()
 	format := device.Format()
-	trace(fmt.Sprintf("open: %d Hz, %d channels, microphone %d Hz", format.Rate, format.Channels, device.Microphone()))
+	trace(fmt.Sprintf("open after %.2f s: %d Hz, %d channels, microphone %d Hz", time.Since(asked).Seconds(), format.Rate, format.Channels, device.Microphone()))
 	var file *os.File
 	if out != "" {
 		if file, err = os.Create(out); err != nil {

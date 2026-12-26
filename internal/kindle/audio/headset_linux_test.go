@@ -2,6 +2,7 @@ package audio
 
 import (
 	"errors"
+	"net"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -24,7 +25,11 @@ func TestHeadsetSilence(t *testing.T) {
 			}
 			defer unix.Close(ends[0])
 			defer unix.Close(ends[1])
-			h := &headset{t: takeover{trace: func(string) {}}, sco: ends[0], size: 48, codec: codecCVSD, gone: make(chan struct{})}
+			near, far := net.Pipe()
+			defer far.Close()
+			l := newLine(near, false, nil)
+			defer l.close()
+			h := &headset{line: l, trace: func(string) {}, sco: ends[0], size: 48, codec: codecCVSD}
 			h.Listen(true)
 			for range tc.packets {
 				if _, err := unix.Write(ends[1], make([]byte, 48)); err != nil {

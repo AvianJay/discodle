@@ -160,7 +160,7 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		switch a.screen {
 		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify",
 			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps",
-			"call", "voiceSet":
+			"call", "voiceSet", "headsets":
 		default:
 			if a.voice.call == nil {
 				return nil

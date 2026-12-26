@@ -21,6 +21,10 @@ type Outlet interface {
 	call.Outlet
 	Microphone() bool
 	Awake(on bool)
+	// Headsets lists what the device is paired with. Choose names the one to
+	// use the next time, or the only one for the length of a call.
+	Headsets() []audio.Headset
+	Choose(id string, only bool)
 }
 
 // talk is a running call. See call.Call.
@@ -37,6 +41,7 @@ type talk interface {
 	Hold(bool)
 	Set(call.Settings)
 	Retry()
+	Reopen()
 }
 
 // roster is who is in which voice channel. See client.Voices.
@@ -49,9 +54,10 @@ type roster interface {
 
 // voicePrefs are saved. Their zero values are the defaults.
 type voicePrefs struct {
-	Volume int  `json:",omitempty"` // in percent, 0 for 100
-	Hold   bool `json:",omitempty"` // talk only while a button is held
-	Ear    int  `json:",omitempty"` // -1 to 1: how soft a voice may be
+	Volume  int    `json:",omitempty"` // in percent, 0 for 100
+	Hold    bool   `json:",omitempty"` // talk only while a button is held
+	Ear     int    `json:",omitempty"` // -1 to 1: how soft a voice may be
+	Headset string `json:",omitempty"` // the favourite one
 }
 
 type voiceState struct {
@@ -65,6 +71,10 @@ type voiceState struct {
 	atServer, at client.Item
 	back         string
 	page         int
+
+	headsets []audio.Headset // as they were when last looked at
+	list     int             // the page of them on screen
+	lister   string          // where it leads back to
 
 	heard   map[string]time.Time // when somebody spoke last, "" for this account
 	state   string               // what the screen shows; see voiceKeys
@@ -158,6 +168,7 @@ func (a *App) openVoice(server, room client.Item) {
 	}
 	a.searching = false
 	v.atServer, v.at, v.page = server, room, 0
+	a.findHeadsets()
 	a.move("call")
 }
 
@@ -246,6 +257,9 @@ func (a *App) OnCall() bool {
 	if before.Talking || v.status.Talking {
 		v.heard[""] = now
 	}
+	if before.Sound != v.status.Sound {
+		a.findHeadsets()
+	}
 	if v.status.Channel != v.room.ID {
 		// Somebody moved this account.
 		room := client.Item{ID: v.status.Channel, Name: tr("Voice channel"), Voice: true}
@@ -322,13 +336,15 @@ func (a *App) voiceKeys() (state, people string) {
 	}
 	switch a.screen {
 	case "call":
-		state = fmt.Sprint(v.over, a.calling(v.at.ID), a.live.connected, s.Phase, s.Sound, s.Trouble, s.Muted, s.Deaf, s.Silenced, s.Microphone)
+		state = fmt.Sprint(v.over, a.calling(v.at.ID), a.live.connected, s.Phase, s.Sound, s.Trouble, s.Muted, s.Deaf, s.Silenced, s.Microphone, v.headsets)
 		now := time.Now()
 		var b strings.Builder
 		for _, p := range a.peopleIn(v.atServer.ID, v.at.ID) {
 			fmt.Fprint(&b, p.User.ID, p.User.Display(), p.Silent(), p.Deafened(), a.calling(v.at.ID) && a.speaks(p.User.ID, now), " ")
 		}
 		people = fmt.Sprint(b.String(), s.Private, s.Locked, s.Ping)
+	case "headsets":
+		state = fmt.Sprint(v.headsets, v.call != nil, s.Sound, s.Trouble)
 	case "channels":
 		var b strings.Builder
 		if guild := a.voiceGuild(); guild != "" && !a.searching {
@@ -466,10 +482,17 @@ func (a *App) connectionLine() string {
 
 func (a *App) soundLine() string {
 	s := a.voice.status
+	h, _ := a.headset()
 	switch s.Sound {
 	case call.Playing:
+		if h.Connected {
+			return h.Name + "  ·  " + tr("Connected")
+		}
 		return tr("Headphones connected")
 	case call.WithVoice:
+		if h.Connected {
+			return h.Name + "  ·  " + tr("Telephone quality")
+		}
 		return tr("Headset connected, like for a phone call")
 	case call.Broken:
 		switch {
@@ -482,8 +505,11 @@ func (a *App) soundLine() string {
 		}
 		return tr("No headphones found. Turn them on.")
 	}
-	if s.Microphone {
-		return tr("Connecting the headset. This takes some seconds…")
+	switch {
+	case h.Connected:
+		return tr("Switching…")
+	case a.choosesHeadset():
+		return tr("Connecting the headphones. This takes some seconds…")
 	}
 	return tr("Looking for headphones…")
 }
@@ -538,13 +564,25 @@ func (a *App) callView() {
 	a.tool("settings", 1005, 73, 48, func() { a.move("voiceSet") })
 	a.fill(0, 145, Width, 2, light)
 
-	fact := func(y int, icon, text string, again func()) {
+	fact := func(y int, icon, text string) {
 		a.icon(icon, 74, y+28, 40, black)
-		width := 890
+		a.label(120, y+39, 31, a.fit(text, 31, 890), black)
+	}
+	// The line about the headphones leads to the list of them.
+	headphones := func(y int, text string, again func()) {
+		a.icon("headphones", 74, y+28, 40, black)
+		width, end := 890, 1040
 		if again != nil {
-			width = 780
+			width, end = 780, 930
 			a.icon("sync", 1002, y+28, 38, black)
-			a.hit(930, y-10, 142, 76, again)
+			a.hit(end, y-10, 142, 76, again)
+		}
+		if a.choosesHeadset() {
+			if again == nil {
+				width = 830
+				a.icon("forward", 1002, y+28, 34, secondary)
+			}
+			a.hit(32, y-10, end-32, 76, a.openHeadsets)
 		}
 		a.label(120, y+39, 31, a.fit(text, 31, width), black)
 	}
@@ -555,9 +593,9 @@ func (a *App) callView() {
 		if v.status.Sound == call.Broken {
 			again = v.call.Retry
 		}
-		fact(161, "bolt", a.connectionLine(), nil)
-		fact(217, "headphones", a.soundLine(), again)
-		fact(273, "voice", a.microphoneLine(), nil)
+		fact(161, "bolt", a.connectionLine())
+		headphones(217, a.soundLine(), again)
+		fact(273, "voice", a.microphoneLine())
 		floor = a.callControls(floor)
 	} else {
 		count := tr("Nobody is here right now.")
@@ -569,10 +607,14 @@ func (a *App) callView() {
 		if v.at.Limit > 0 {
 			count += "  ·  " + trf("Room for %d", v.at.Limit)
 		}
-		fact(161, "user", count, nil)
-		fact(217, "voice", tr("Your microphone stays off until you turn it on."), nil)
+		fact(161, "user", count)
 		if v.over != "" {
-			fact(273, "phone", tr(v.over), nil)
+			fact(217, "phone", tr(v.over))
+		} else {
+			fact(217, "voice", tr("Your microphone stays off until you turn it on."))
+		}
+		if a.choosesHeadset() {
+			headphones(273, a.headsetLine(), nil)
 		}
 		a.lobby()
 	}
@@ -896,16 +938,11 @@ func (a *App) voiceSettingsView() {
 	}
 	a.fill(margin, 806, space, 2, light)
 	y := 870
-	for _, text := range []string{
-		tr("Listening uses the Kindle's own Bluetooth sound, in full quality."),
-		tr("For the microphone, Discodle connects the headset itself, like a phone does for a call. Switching takes some seconds, the sound is plainer, and the Kindle shows Bluetooth as off meanwhile."),
-		tr("Nothing that is said is stored. The microphone closes when you mute, leave, or cover this app, and it is off at the start of every call."),
-	} {
-		for _, l := range a.lines(text, 30, space) {
-			a.label(margin, y, 30, l, secondary)
-			y += 46
-		}
-		y += 24
+	if a.choosesHeadset() {
+		a.settingRow(834, tr("Bluetooth headphones"), a.headsetHint(), "headphones", a.openHeadsets)
+		a.fill(margin, 968, space, 2, light)
+		y = a.explain(1032, tr("With the microphone on, headphones sound plainer, as in every phone call."))
 	}
+	a.explain(y, tr("Nothing that is said is stored. The microphone closes when you mute, leave, or cover this app, and it is off at the start of every call."))
 	a.settingsFooter()
 }

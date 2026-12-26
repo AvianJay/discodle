@@ -377,6 +377,9 @@ func (a *App) storage(create bool) {
 				}
 				client.SortDMs(inbox)
 				a.settle()
+				if a.Outlet != nil {
+					a.Outlet.Choose(a.db.Voice.Headset, false)
+				}
 				a.api = a.newClient(data.Session)
 				a.offline, a.lost = true, false
 				a.move("guilds")
