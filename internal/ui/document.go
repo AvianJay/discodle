@@ -22,6 +22,7 @@ type document struct {
 	blocks           []block
 	indent, budget   int
 	locked, spoilers bool
+	match            int // one-based block number of the first search hit
 }
 
 const docWidth = Width - 2*margin
@@ -74,8 +75,17 @@ func (d *document) markdown(s string, sz int) {
 		s = string(rs[:d.budget]) + "…"
 	}
 	d.budget -= min(d.budget, len(rs))
+	terms := a.searchTerms(d.m.ID)
 	for _, row := range a.markdown(d.m, s, sz, docWidth-32*min(3, d.indent), max(1, 480-len(d.blocks)), a.revealed) {
-		d.add(row.height()+2, false, func(x, y, w int) { a.drawRow(row, x, y, w) })
+		if d.match == 0 && len(terms) != 0 {
+			for _, r := range row.runs {
+				if i, _ := matchSpan(r.text, terms); i >= 0 {
+					d.match = len(d.blocks) + 1
+					break
+				}
+			}
+		}
+		d.add(row.height()+2, false, func(x, y, w int) { a.drawRow(row, x, y, w, terms) })
 	}
 }
 func (d *document) action(icon, label string, enabled bool, fn func()) {
@@ -451,6 +461,9 @@ func (a *App) detail() {
 		more = 884
 	}
 	a.tool("more", more, 75, 48, func() { a.openOptions(*m) })
+	if canBookmark(m, a.room.ID) {
+		a.tool(a.bookmarkIcon(a.room.ID, m.ID), more-118, 75, 44, func() { a.markPost(*m) })
+	}
 	y := 178
 	if m.Reply != nil {
 		a.quote(y, m)
@@ -463,6 +476,16 @@ func (a *App) detail() {
 	y += 111
 	d := a.document(m)
 	pages := d.pages(1072 - y)
+	if a.detailPage < 0 {
+		a.detailPage = 0
+		for i, page := range pages {
+			d.match -= len(page)
+			if d.match <= 0 {
+				a.detailPage = i
+				break
+			}
+		}
+	}
 	a.detailPage = min(a.detailPage, len(pages)-1)
 	idx := a.detailPage
 	for _, b := range pages[idx] {

@@ -163,7 +163,7 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		switch a.screen {
 		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify",
 			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps",
-			"call", "voiceSet", "headsets", "phrases", "phraseEdit", "reading":
+			"call", "voiceSet", "headsets", "phrases", "phraseEdit", "reading", "shelf", "excerpt":
 		default:
 			if a.voice.call == nil {
 				return nil
@@ -185,7 +185,8 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		}
 	}
 	guild, room := a.server.ID, a.room.ID
-	if a.screen == "guilds" || a.screen == "channels" || a.screen == "call" || room == "" {
+	if a.screen == "guilds" || a.screen == "channels" || a.screen == "call" || room == "" ||
+		(a.screen == "shelf" || a.screen == "excerpt") && a.shelf.from != "messages" {
 		// Who is in a voice channel is also only told to a subscriber.
 		guild, room = a.voiceGuild(), ""
 	}
@@ -371,7 +372,9 @@ func (a *App) OnLive(e client.LiveEvent, ok bool) bool {
 	return false
 }
 
-func (a *App) latest() bool { return a.screen == "messages" && a.page == 0 && a.archive == nil }
+func (a *App) latest() bool {
+	return a.screen == "messages" && a.page == 0 && a.archive == nil && a.jump.id == ""
+}
 
 // An invalidated page must not accept pushes across a gap. Allow two
 // delayed GETs for transport failures/throttling, never for access denial.

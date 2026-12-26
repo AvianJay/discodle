@@ -286,6 +286,16 @@ func (b *iconBrush) paint(name string) {
 	case "search":
 		arc(10.5, 10.5, 7.7, 0, 360)
 		line(16, 16, 21.5, 21.5)
+	case "bookmark", "marked":
+		line(5, 5, 5, 21, 12, 16, 19, 21, 19, 5)
+		arc(17, 5, 2, 0, -90)
+		line(17, 3, 7, 3)
+		arc(7, 5, 2, -90, -180)
+		if name == "marked" {
+			for x := 6.; x <= 18; x++ {
+				line(x, 4, x, 16+math.Abs(12-x)*5/7)
+			}
+		}
 	case "grid":
 		for _, x := range []float64{3, 13.75} {
 			for _, y := range []float64{3, 13.75} {

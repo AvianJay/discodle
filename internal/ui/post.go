@@ -117,6 +117,13 @@ func (a *App) optionsView() {
 	if isPrivate(m) {
 		row(tr("Dismiss"), tr("Only you can see this post."), "close", func() { a.dismiss(m.ID); a.move("messages") })
 	}
+	if canBookmark(&m, a.room.ID) {
+		name := tr("Bookmark")
+		if a.db.bookmark(a.room.ID, m.ID) >= 0 {
+			name = tr("Remove bookmark")
+		}
+		row(name, tr("Only on this Kindle. Does not pin the message."), a.bookmarkIcon(a.room.ID, m.ID), func() { a.markPost(m) })
+	}
 	if a.feedback() != "" {
 		a.noticeAt(536, 1392, space)
 		return
@@ -159,6 +166,7 @@ func (a *App) each(visit func(list *[]client.Message)) {
 }
 
 func (a *App) replacePost(m client.Message) {
+	a.updateBookmark(&m)
 	a.each(func(list *[]client.Message) {
 		for i := range *list {
 			if (*list)[i].ID == m.ID {
@@ -180,6 +188,10 @@ func (a *App) removePost(id string) {
 	gone := func(m client.Message) bool { return m.ID == id }
 	a.each(func(list *[]client.Message) { *list = slices.DeleteFunc(*list, gone) })
 	a.unlistPin(id)
+	a.db.Bookmarks = slices.DeleteFunc(a.db.Bookmarks, func(p passage) bool { return p.Channel == a.room.ID && p.ID == id })
+	if a.jump.id == id {
+		a.clearJump()
+	}
 }
 
 func (a *App) unlistPin(id string) {

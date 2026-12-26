@@ -596,7 +596,7 @@ func (p *paper) jumbo(text string, size int) int {
 	return size * 5 / 2
 }
 
-func (a *App) drawRow(r mdRow, x, y, w int) {
+func (a *App) drawRow(r mdRow, x, y, w int, terms []string) {
 	if r.quote {
 		a.round(x, y+2, 6, r.height()-7, 3, quiet)
 		x += 26
@@ -630,6 +630,9 @@ func (a *App) drawRow(r mdRow, x, y, w int) {
 				a.icon("smile", x+r.size/2, y+r.size/2, r.size, secondary)
 			}
 		} else {
+			if len(terms) != 0 && tone != white {
+				a.highlight(x, y+r.size-1, r.font(s.style), s.text, terms)
+			}
 			a.ink(x, y+r.size-1, r.font(s.style), s.text, tone, s.style&emphasis != 0)
 			if s.style&underline != 0 {
 				a.fill(x, y+r.size+4, s.width, max(2, r.size/20), secondary)

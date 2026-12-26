@@ -293,7 +293,13 @@ func (a *App) quote(y int, m *client.Message) {
 	if r.Content != "" || !ordinary(r.Type) {
 		s = a.plain(&client.Message{Type: r.Type, Author: r.Author, Content: r.Content, Mentions: r.Mentions, GuildID: m.GuildID})
 	}
-	a.label(x, y+39, 28, a.fit(s, 28, Width-x-margin), secondary)
+	w := Width - x - margin
+	if a.screen == "messages" && (r.ID != "" || m.Reference != nil && m.Reference.MessageID != "") {
+		w -= 56
+		a.icon("up", 995, y+28, 33, secondary)
+		a.hit(126, y, Width-151, headGap-8, func() { a.jumpToQuote(m) })
+	}
+	a.label(x, y+39, 28, a.fit(s, 28, w), secondary)
 }
 
 // usedCommand says who used what, above the answer of the app.

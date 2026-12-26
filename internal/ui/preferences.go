@@ -63,10 +63,10 @@ func (a *App) settings() {
 	if a.vault == nil {
 		row(867, tr("Save offline"), tr("Encrypt this session and its messages."), "lock", "save")
 	} else {
-		a.settingRow(867, tr("Clear cached messages"), tr("Keep the encrypted session on this device."), "trash", func() {
+		a.settingRow(867, tr("Clear cached messages"), tr("Keep bookmarks, drafts and the encrypted session."), "trash", func() {
 			a.db.Books = map[string]*history{}
 			a.db.Recent = nil
-			a.archive, a.cursors = nil, nil
+			a.newest()
 			a.selected = client.Message{}
 			if a.returnTo == "messages" {
 				a.returnTo = "channels"

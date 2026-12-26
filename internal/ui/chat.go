@@ -140,6 +140,7 @@ func (a *App) pageContaining(h *history, index int) int {
 // relayout is for everything that changes how posts look: another language,
 // another time zone, a name that became known.
 func (a *App) relayout() {
+	a.shelf.rows = nil
 	for _, h := range a.db.Books {
 		h.pages, h.cards = nil, nil
 	}
@@ -158,6 +159,9 @@ func (a *App) divider(y int, t time.Time) {
 func (a *App) openPost(m client.Message) {
 	a.selected = m
 	a.detailPage = 0
+	if a.screen == "messages" && len(a.searchTerms(m.ID)) != 0 {
+		a.detailPage = -1 // The matching page is known only after layout.
+	}
 	a.revealed = false
 	a.detailFrom = "messages"
 	if a.screen == "pins" {
@@ -237,15 +241,19 @@ func (a *App) bar(y int, m client.Message) {
 func (a *App) messages() {
 	h := a.book()
 	pages := a.paginate(h)
-	if a.resizeAnchor != "" {
-		if i := slices.IndexFunc(h.Messages, func(m client.Message) bool { return m.ID == a.resizeAnchor }); i >= 0 {
+	if anchor := first(a.jump.id, a.resizeAnchor); anchor != "" {
+		if i := slices.IndexFunc(h.Messages, func(m client.Message) bool { return m.ID == anchor }); i >= 0 {
 			a.page = a.pageContaining(h, i)
 		}
 		a.resizeAnchor = ""
 	}
 	a.page = min(a.page, len(pages)-1)
 	page := pages[a.page]
-	a.chatHeader(a.backToRooms)
+	back := a.backToRooms
+	if a.jump.id != "" {
+		back = a.returnJump
+	}
+	a.chatHeader(back)
 	h.layout(page.start, page.end, func(i, y int, day, header bool) {
 		m := h.view[i]
 		row := h.cards[i]
@@ -266,8 +274,9 @@ func (a *App) messages() {
 			a.author(y, m, a.canReply(m), true)
 			y += nameGap
 		}
+		terms := a.searchTerms(m.ID)
 		for _, l := range row.body {
-			a.drawRow(l, chatX, y, chatW)
+			a.drawRow(l, chatX, y, chatW, terms)
 			y += l.height()
 		}
 		if row.card != nil {
@@ -281,6 +290,12 @@ func (a *App) messages() {
 		if row.whisper {
 			a.whisper(y, m)
 			y += whisperH
+		}
+		if a.jump.id != "" && a.jump.id == m.ID {
+			a.round(11, top+3, 10, y-top-2, 5, black)
+		}
+		if a.db.bookmark(a.room.ID, m.ID) >= 0 {
+			a.icon("marked", 29, top+23, 25, black)
 		}
 		a.hit(25, top, Width-50, y-top+8, func() { a.openPost(m) })
 	})
@@ -304,6 +319,16 @@ func (a *App) messages() {
 	} else if a.archive != nil {
 		newer = func() { a.browse(false) }
 	}
+	// Explicit page navigation leaves the highlighted result.
+	if a.jump.id != "" {
+		turn := func(run func()) func() {
+			if run == nil {
+				return nil
+			}
+			return func() { a.clearJump(); run() }
+		}
+		older, newer = turn(older), turn(newer)
+	}
 	a.callBar(margin-7, chatEnd-barHeight-2, space+14)
 	a.fill(margin, chatEnd+5, space, 2, light)
 	if a.feedback() != "" {
@@ -316,6 +341,13 @@ func (a *App) messages() {
 
 // chatStatus is one line, and what someone is doing right now comes first.
 func (a *App) chatStatus(h *history, pages int) string {
+	if a.jump.id != "" {
+		a.hit(226, 1205, 620, 97, a.returnJump)
+		if a.jump.back == "shelf" {
+			return tr("Back to results")
+		}
+		return tr("Back to reply")
+	}
 	if w := a.awaiting; w != nil {
 		return trf("Waiting for %s…", w.name)
 	}

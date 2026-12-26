@@ -73,6 +73,10 @@ func (a *App) Render() *image.Gray {
 		a.chatSettings()
 	case "reading":
 		a.readingSettings()
+	case "shelf":
+		a.shelfView()
+	case "excerpt":
+		a.excerptView()
 	case "place":
 		a.placeSettings()
 	case "zones":
@@ -148,7 +152,7 @@ func (a *App) chatHeader(back func()) {
 	open := a.screen == "messages"
 	width := 326 // The editor also has Discard, Quick replies and a counter.
 	if open {
-		width = 556 // The arrow after the name says that it leads somewhere.
+		width = 443 // Leave room for the arrow after the name and Search.
 	}
 	name := a.fit(a.room.Name, -41, width)
 	a.text(226, 70, -41, name)
@@ -165,7 +169,8 @@ func (a *App) chatHeader(back func()) {
 	a.label(227, 111, 27, a.fit(sub, 27, width+12), secondary)
 	if open {
 		a.icon("forward", 226+a.width(name, -41)+25, 57, 30, secondary)
-		a.hit(118, 14, 720, 124, a.openInfo)
+		a.hit(118, 14, 610, 124, a.openInfo)
+		a.tool("search", 781, 73, 45, a.openShelf)
 		a.tool("sync", 895, 73, 45, func() { a.live.stopped = false; a.load(false, false) })
 		a.tool("settings", 1005, 73, 48, a.options)
 		// Waiting elsewhere. The lists behind the arrow say where.
@@ -343,7 +348,13 @@ func (a *App) directory() {
 	}
 	const x = 179
 	const w = 856
-	a.round(x, 168, w, 93, 46, mist)
+	searchW := w
+	if !a.searching && a.filter == "" {
+		searchW -= 112
+		a.round(941, 168, 94, 93, 39, mist)
+		a.tool("bookmark", 988, 214, 46, a.openShelf)
+	}
+	a.round(x, 168, searchW, 93, 46, mist)
 	a.icon("search", 228, 214, 40, secondary)
 	query := a.filter
 	shade := uint8(black)

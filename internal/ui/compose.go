@@ -184,7 +184,7 @@ func (a *App) post() {
 			}
 			a.removeDraft(id)
 			a.clearDraft()
-			a.page, a.archive, a.cursors = 0, nil, nil
+			a.newest()
 			a.offline = false
 			a.move("messages")
 			h := a.book()

@@ -544,7 +544,7 @@ func (a *App) sendPicture() {
 			}
 			a.offline = false
 			a.shots.list, a.shots.thumbs, a.shots.full = nil, nil, nil
-			a.page, a.archive, a.cursors = 0, nil, nil
+			a.newest()
 			a.move("messages")
 			a.full = true
 			a.book().insert(m)

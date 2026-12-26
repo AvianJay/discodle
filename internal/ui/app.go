@@ -6,6 +6,7 @@ import (
 	"image"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -63,6 +64,7 @@ type library struct {
 	Drafts     []savedDraft `json:",omitempty"`
 	Phrases    []string     `json:",omitempty"`
 	TextSize   int          `json:",omitempty"`
+	Bookmarks  []passage    `json:",omitempty"`
 	// Zone is a time zone chosen by hand; Home is what the account uses.
 	Zone  string            `json:",omitempty"`
 	Home  home              `json:",omitzero"`
@@ -173,6 +175,8 @@ type App struct {
 	sessionDrafts               []savedDraft
 	phrases                     phraseState
 	readingFrom, resizeAnchor   string
+	shelf                       shelfState
+	jump                        jump
 	sheet                       sheetState
 	command                     commandState
 	awaiting                    *awaited
@@ -284,6 +288,9 @@ func (a *App) move(screen string) {
 	a.notice = ""
 	if screen == "messages" {
 		a.clearAlert(a.room.ID) // On screen now; local only, nothing is acknowledged.
+	}
+	if screen == "guilds" || screen == "channels" {
+		a.clearJump()
 	}
 	a.shots.confirm, a.shots.stale = false, true
 	a.edit("")
@@ -458,6 +465,7 @@ func (a *App) resetViews() {
 	a.composer, a.sheet, a.command = composer{}, sheetState{}, commandState{}
 	a.sessionDrafts, a.phrases = nil, phraseState{}
 	a.readingFrom, a.resizeAnchor = "", ""
+	a.clearJump()
 	a.awaiting, a.chores, a.typing = nil, choreList{}, nil
 	a.cmds, a.guilds, a.otherRooms = nil, nil, nil
 	a.wantRoles, a.unnamed = "", nil
@@ -515,6 +523,9 @@ func (a *App) servers() {
 				a.db.AccountID = id
 			}
 			a.db.Servers = rows
+			a.db.Bookmarks = slices.DeleteFunc(a.db.Bookmarks, func(p passage) bool {
+				return p.Guild != "dm" && !slices.ContainsFunc(rows, func(g client.Item) bool { return g.ID == p.Guild })
+			})
 			if place != nil {
 				a.learnHome(*place)
 			}
@@ -536,6 +547,7 @@ func (a *App) channels() {
 			if err != nil {
 				if errors.Is(err, client.ErrDenied) {
 					delete(a.db.Rooms, guild)
+					a.db.pruneBookmarks(guild, nil)
 					a.save()
 				}
 				a.fail(err)
@@ -565,6 +577,7 @@ func (a *App) choose(row client.Item) {
 
 // learnRooms takes in a server's channel list, or that of the DMs.
 func (a *App) learnRooms(guild string, rows []client.Item, others map[string]string) {
+	a.db.pruneBookmarks(guild, rows)
 	a.db.directory(guild, rows)
 	if guild != "dm" {
 		a.otherRooms = others
@@ -594,6 +607,15 @@ func (a *App) leaveRoom() {
 
 // enter opens a conversation of the current server from any screen.
 func (a *App) enter(row client.Item) {
+	h := a.selectRoom(row)
+	if !a.offline || len(h.Messages) == 0 {
+		a.load(false, false)
+	}
+}
+
+// selectRoom changes the visit without fetching the head. A search hit or
+// unsent draft is already here and must not be displaced by a history read.
+func (a *App) selectRoom(row client.Item) *history {
 	if a.room.ID != row.ID {
 		a.leaveRoom()
 	}
@@ -605,14 +627,9 @@ func (a *App) enter(row client.Item) {
 	}
 	a.live.clearRoom()
 	a.room = row
-	a.resizeAnchor = ""
-	a.page = 0
-	a.archive, a.cursors = nil, nil
+	a.newest()
 	a.move("messages")
-	h := a.db.touch(row.ID)
-	if !a.offline || len(h.Messages) == 0 {
-		a.load(false, false)
-	}
+	return a.db.touch(row.ID)
 }
 func (a *App) openServer(row client.Item) {
 	a.live.clearRoom()
@@ -654,11 +671,7 @@ func (a *App) load(older, automatic bool) {
 		return func() {
 			if err != nil {
 				if errors.Is(err, client.ErrDenied) {
-					// Do not continue displaying history if Discord withdraws access.
-					*h = history{}
-					a.archive, a.cursors = nil, nil
-					a.selected = client.Message{}
-					a.save()
+					a.historyDenied()
 				}
 				if !older || errors.Is(err, client.ErrDenied) {
 					a.liveReadFailed(err)
@@ -676,12 +689,13 @@ func (a *App) load(older, automatic bool) {
 			a.offline = false
 			a.notice = ""
 			if !older {
-				a.page, a.archive, a.cursors = 0, nil, nil
+				a.newest()
 			}
 			if automatic && len(rows) == min(client.Batch, len(h.Messages)) && reflect.DeepEqual(rows, h.Messages[:len(rows)]) {
 				return
 			}
 			previous := len(h.Messages)
+			a.reconcileBookmarks(rows, before)
 			h.update(rows, older)
 			if !older && a.server.ID == "dm" && len(rows) > 0 {
 				client.BumpDM(a.db.Rooms["dm"], id, rows[0].ID)
@@ -692,6 +706,18 @@ func (a *App) load(older, automatic bool) {
 			a.save()
 		}
 	})
+}
+
+// Don't continue displaying history or excerpts if access is withdrawn.
+func (a *App) historyDenied() {
+	id := a.room.ID
+	if h := a.db.Books[id]; h != nil {
+		*h = history{}
+	}
+	a.db.Bookmarks = slices.DeleteFunc(a.db.Bookmarks, func(p passage) bool { return p.Channel == id })
+	a.newest()
+	a.selected, a.sheet.pins = client.Message{}, pinList{}
+	a.save()
 }
 
 func (a *App) book() *history {
@@ -722,8 +748,15 @@ func (a *App) browse(older bool) {
 		rows, err := api.History(id, trail[len(trail)-1])
 		return func() {
 			if err != nil {
+				if errors.Is(err, client.ErrDenied) {
+					a.historyDenied()
+					a.liveReadFailed(err)
+				}
 				a.fail(err)
 				return
+			}
+			if a.reconcileBookmarks(rows, trail[len(trail)-1]) {
+				a.planLiveSave()
 			}
 			if len(rows) == 0 {
 				if older {

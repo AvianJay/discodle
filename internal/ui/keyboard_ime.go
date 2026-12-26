@@ -60,6 +60,8 @@ func (a *App) value(field string) *string {
 		return &a.confirm
 	case "filter":
 		return &a.filter
+	case "find":
+		return &a.shelf.query
 	case "draft":
 		return &a.draft
 	case "phrase":
@@ -74,7 +76,7 @@ func (a *App) value(field string) *string {
 
 func (k *keyState) multilingual() bool {
 	switch k.field {
-	case "filter", "draft", "phrase", "modal", "modalLine", "argument":
+	case "filter", "find", "draft", "phrase", "modal", "modalLine", "argument":
 		return true
 	}
 	return false
@@ -164,6 +166,8 @@ func (a *App) add(s string) bool {
 	}
 	limit := 256
 	switch a.field {
+	case "find":
+		limit = 96
 	case "phrase":
 		limit = phraseLimit
 	case "draft":

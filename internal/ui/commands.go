@@ -462,7 +462,7 @@ func (a *App) runCommand() {
 				return
 			}
 			a.offline = false
-			a.page, a.archive, a.cursors = 0, nil, nil
+			a.newest()
 			a.closeCommand()
 			a.expect(nonce, s.cmd.App, s.cmd.AppName)
 		}
