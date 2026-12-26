@@ -58,6 +58,11 @@ type library struct {
 	NoTyping    bool `json:",omitempty"`
 	QuietTyping bool `json:",omitempty"`
 	PingReplies bool `json:",omitempty"`
+	// Unsent text stays in App until the reader opts in separately.
+	KeepDrafts bool         `json:",omitempty"`
+	Drafts     []savedDraft `json:",omitempty"`
+	Phrases    []string     `json:",omitempty"`
+	TextSize   int          `json:",omitempty"`
 	// Zone is a time zone chosen by hand; Home is what the account uses.
 	Zone  string            `json:",omitempty"`
 	Home  home              `json:",omitzero"`
@@ -165,6 +170,9 @@ type App struct {
 	keyState
 	interactionState
 	composer
+	sessionDrafts               []savedDraft
+	phrases                     phraseState
+	readingFrom, resizeAnchor   string
 	sheet                       sheetState
 	command                     commandState
 	awaiting                    *awaited
@@ -286,13 +294,15 @@ func (a *App) move(screen string) {
 	}
 }
 
-func (a *App) save() {
+func (a *App) save() bool {
 	a.live.saveDue = nil
 	if a.vault != nil {
 		if err := a.vault.Save(a.db); err != nil {
 			a.notice = "Could not update offline copy."
+			return false
 		}
 	}
+	return true
 }
 
 // explain words an error for the status line. The two with a number in them
@@ -446,6 +456,8 @@ func (a *App) resetViews() {
 	a.photo = nil
 	a.archive, a.cursors = nil, nil
 	a.composer, a.sheet, a.command = composer{}, sheetState{}, commandState{}
+	a.sessionDrafts, a.phrases = nil, phraseState{}
+	a.readingFrom, a.resizeAnchor = "", ""
 	a.awaiting, a.chores, a.typing = nil, choreList{}, nil
 	a.cmds, a.guilds, a.otherRooms = nil, nil, nil
 	a.wantRoles, a.unnamed = "", nil
@@ -593,6 +605,7 @@ func (a *App) enter(row client.Item) {
 	}
 	a.live.clearRoom()
 	a.room = row
+	a.resizeAnchor = ""
 	a.page = 0
 	a.archive, a.cursors = nil, nil
 	a.move("messages")

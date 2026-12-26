@@ -306,11 +306,12 @@ func (a *App) chatSettings() {
 		a.save()
 	})
 	a.fill(margin, 868, space, 2, light)
+	a.settingRow(912, tr("Reading & drafts"), tr("Message text size and offline drafts."), "edit", a.openReading)
 	for i, line := range []string{
 		tr("Only people you pick from the list after @ are notified."),
 		tr("A name you type out by hand stays plain text."),
 	} {
-		a.label(margin, 942+i*50, 30, line, secondary)
+		a.label(margin, 1130+i*50, 30, line, secondary)
 	}
 	a.settingsFooter()
 }

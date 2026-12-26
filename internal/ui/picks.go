@@ -102,14 +102,14 @@ func (a *App) picks() []pick {
 
 func personPick(u client.User) pick {
 	return pick{title: u.Display(), sub: "@" + u.Username, user: &u,
-		stand: stand{text: "@" + u.Display(), wire: "<@" + u.ID + ">", user: u.ID}}
+		stand: stand{Text: "@" + u.Display(), Wire: "<@" + u.ID + ">", User: u.ID}}
 }
 func rolePick(r client.Role) pick {
 	return pick{title: "@" + r.Name, sub: tr("Role"), icon: "at",
-		stand: stand{text: "@" + r.Name, wire: "<@&" + r.ID + ">", role: r.ID}}
+		stand: stand{Text: "@" + r.Name, Wire: "<@&" + r.ID + ">", Role: r.ID}}
 }
 func roomPick(r client.Item) pick {
-	return pick{title: r.Name, sub: r.Category, icon: roomIcon(r), stand: stand{text: "#" + r.Name, wire: "<#" + r.ID + ">"}}
+	return pick{title: r.Name, sub: r.Category, icon: roomIcon(r), stand: stand{Text: "#" + r.Name, Wire: "<#" + r.ID + ">"}}
 }
 func commandPick(c *client.Command) pick {
 	sub := c.AppName
@@ -240,6 +240,9 @@ func (a *App) take(p pick) {
 	if kind == 0 || !a.commitIME() {
 		return
 	}
+	before := a.draft
 	a.draft = a.draft[:len(a.draft)-len(name)-1]
-	a.insertStand(p.stand)
+	if !a.insertStand(p.stand) {
+		a.draft = before
+	}
 }

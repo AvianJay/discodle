@@ -237,6 +237,12 @@ func (a *App) bar(y int, m client.Message) {
 func (a *App) messages() {
 	h := a.book()
 	pages := a.paginate(h)
+	if a.resizeAnchor != "" {
+		if i := slices.IndexFunc(h.Messages, func(m client.Message) bool { return m.ID == a.resizeAnchor }); i >= 0 {
+			a.page = a.pageContaining(h, i)
+		}
+		a.resizeAnchor = ""
+	}
 	a.page = min(a.page, len(pages)-1)
 	page := pages[a.page]
 	a.chatHeader(a.backToRooms)
@@ -357,7 +363,15 @@ func (a *App) messageField() {
 	}
 	a.round(x, 1311, 1037-x, 104, 52, mist)
 	a.icon("edit", x+61, 1363, 43, secondary)
-	a.label(x+113, 1375, 34, a.fit(trf("Message %s", a.roomLabel()), 34, 767-x), secondary)
+	if d := a.draftFor(a.room.ID); d != nil {
+		label := tr("Draft")
+		w := a.width(label, -27) + 38
+		a.round(x+102, 1336, w, 54, 16, black)
+		a.label(x+121, 1373, -27, label, white)
+		a.text(x+120+w, 1375, 32, a.fit(conceal(d.Before+d.After, false), 32, 775-x-w))
+	} else {
+		a.label(x+113, 1375, 34, a.fit(trf("Message %s", a.roomLabel()), 34, 767-x), secondary)
+	}
 	a.icon("smile", 968, 1363, 52, secondary)
 	a.hit(917, 1303, 125, 120, func() { a.writeNew(""); a.keyboard = "emoji" })
 	a.hit(x-8, 1303, 925-x, 120, func() { a.writeNew("") })

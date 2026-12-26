@@ -154,7 +154,7 @@ func (d *document) message(m *client.Message, depth int) {
 		d.summary(tr("Reply · original unavailable"))
 	}
 	if m.Flags&client.FlagComponentsV2 == 0 {
-		d.markdown(m.Content, 36)
+		d.markdown(m.Content, d.a.messageSize()-1)
 		if m.Flags&client.FlagSuppressEmbeds == 0 && (d.a.revealed || !spoilerLink(m.Content)) {
 			for i := range m.Embeds {
 				d.embed(&m.Embeds[i])

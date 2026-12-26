@@ -29,6 +29,10 @@ func (a *App) Render() *image.Gray {
 		a.preview()
 	case "compose":
 		a.compose()
+	case "phrases":
+		a.phrasesView()
+	case "phraseEdit":
+		a.phraseEdit()
 	case "settings":
 		a.settings()
 	case "connection":
@@ -67,6 +71,8 @@ func (a *App) Render() *image.Gray {
 		a.appsView()
 	case "chat":
 		a.chatSettings()
+	case "reading":
+		a.readingSettings()
 	case "place":
 		a.placeSettings()
 	case "zones":
@@ -140,7 +146,7 @@ func (a *App) chatHeader(back func()) {
 		a.icon(roomIcon(a.room), 163, 72, 57, secondary)
 	}
 	open := a.screen == "messages"
-	width := 590
+	width := 326 // The editor also has Discard, Quick replies and a counter.
 	if open {
 		width = 556 // The arrow after the name says that it leads somewhere.
 	}
@@ -156,7 +162,7 @@ func (a *App) chatHeader(back func()) {
 	if a.offline {
 		sub += "  ·  " + tr("Offline")
 	}
-	a.label(227, 111, 27, a.fit(sub, 27, 602), secondary)
+	a.label(227, 111, 27, a.fit(sub, 27, width+12), secondary)
 	if open {
 		a.icon("forward", 226+a.width(name, -41)+25, 57, 30, secondary)
 		a.hit(118, 14, 720, 124, a.openInfo)
@@ -512,6 +518,10 @@ func (a *App) directory() {
 					}
 				}
 			}
+			if dm && a.draftFor(row.ID) != nil {
+				nameWidth = min(nameWidth, 530)
+				a.icon("edit", 865, baseline-12, 34, black)
+			}
 			a.text(290, baseline, -35, a.fit(row.Name, -35, nameWidth))
 			if guilds {
 				a.icon("forward", 994, cy, 38, quiet)
@@ -520,7 +530,12 @@ func (a *App) directory() {
 			a.voiceRow(row, talking[row.ID], cy)
 		} else {
 			a.icon("hash", 222, cy, 44, secondary)
-			a.text(277, cy+12, 36, a.fit(row.Name, 36, 624))
+			nameWidth := 624
+			if a.draftFor(row.ID) != nil {
+				nameWidth = 550
+				a.icon("edit", 865, cy, 34, black)
+			}
+			a.text(277, cy+12, 36, a.fit(row.Name, 36, nameWidth))
 			if unread := a.alertFor(row.ID); unread != nil {
 				a.badge(962, cy, unread.count)
 			} else if h := a.db.Books[row.ID]; h != nil && !h.Updated.IsZero() {

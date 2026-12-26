@@ -62,6 +62,8 @@ func (a *App) value(field string) *string {
 		return &a.filter
 	case "draft":
 		return &a.draft
+	case "phrase":
+		return &a.phrases.text
 	case "modal", "modalLine":
 		return &a.modalValue
 	case "argument":
@@ -72,14 +74,14 @@ func (a *App) value(field string) *string {
 
 func (k *keyState) multilingual() bool {
 	switch k.field {
-	case "filter", "draft", "modal", "modalLine", "argument":
+	case "filter", "draft", "phrase", "modal", "modalLine", "argument":
 		return true
 	}
 	return false
 }
 
 func (k *keyState) multiline() bool {
-	return k.field == "draft" || k.field == "modal"
+	return k.field == "draft" || k.field == "modal" || k.field == "phrase"
 }
 
 func (k *keyState) invalidateCandidates() {
@@ -162,9 +164,16 @@ func (a *App) add(s string) bool {
 	}
 	limit := 256
 	switch a.field {
+	case "phrase":
+		limit = phraseLimit
 	case "draft":
-		// Counted as it is sent, where a mention is longer than the name.
-		if a.postLength()+len(utf16.Encode([]rune(s))) > textLimit {
+		// Measure the result, not the pieces: inserting at the caret can
+		// turn a short name into a longer mention (or the reverse).
+		before := *v
+		*v += s
+		n := a.postLength()
+		*v = before
+		if n > textLimit {
 			a.notice = "Text limit reached."
 			return false
 		}
@@ -208,6 +217,8 @@ func (a *App) add(s string) bool {
 // changed runs after a key or a candidate altered what is being typed.
 func (a *App) changed() {
 	switch a.field {
+	case "phrase":
+		a.phrases.removing = false
 	case "draft":
 		a.written()
 	case "argument":

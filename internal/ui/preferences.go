@@ -52,7 +52,7 @@ func (a *App) settings() {
 	}
 	row(328, tr("Servers & DMs"), servers+"  ·  "+dms, "server", "lists")
 	a.settingRow(444, tr("Notifications"), a.alertSummary(), "bell", func() { a.openNotify("settings") })
-	row(560, tr("Chat"), tr("Typing, replies and profile pictures."), "chat", "chat")
+	row(560, tr("Chat"), tr("Text size, drafts, typing and replies."), "chat", "chat")
 	a.fill(margin, 688, space, 2, light)
 	a.label(margin, 732, -27, tr("ON THIS KINDLE"), secondary)
 	language := "English"
@@ -78,6 +78,63 @@ func (a *App) settings() {
 	a.shotsRow(983)
 	a.settingRow(1099, tr("Refresh display"), tr("Clear lingering marks with a full refresh."), "sync", func() { a.full = true })
 	row(1215, tr("Sign out"), tr("Manage this session and local data."), "power", "remove")
+	a.settingsFooter()
+}
+
+func (a *App) openReading() {
+	a.readingFrom = a.screen
+	a.move("reading")
+}
+
+func (a *App) messageSize() int {
+	switch a.db.TextSize {
+	case 31, 44, 51:
+		return a.db.TextSize
+	}
+	return textSize
+}
+
+func (a *App) resizeMessages(size int) {
+	if a.messageSize() == size {
+		return
+	}
+	// Keep an older page anchored to a post, not its old page number.
+	// The call bar may take space again when we return to the chat.
+	if h := a.book(); h != nil && a.page > 0 && a.page < len(h.pages) {
+		if end := h.pages[a.page].end; end > 0 && end <= len(h.view) {
+			a.resizeAnchor = h.view[end-1].ID
+		}
+	}
+	a.db.TextSize = size
+	a.relayout()
+	a.save()
+}
+
+func (a *App) readingSettings() {
+	a.top(tr("Reading & drafts"), "", func() { a.move(a.readingFrom) }, nil)
+	a.text(margin, 239, -38, tr("Message text size"))
+	a.label(margin, 298, 30, tr("Applies to conversations and full messages."), secondary)
+	size := a.messageSize()
+	for i, choice := range []updateChoice{{tr("Small"), 31}, {tr("Normal"), textSize}, {tr("Large"), 44}, {tr("Largest"), 51}} {
+		a.pill(margin+i*250, 348, 238, 97, choice.label, size == choice.value, func() { a.resizeMessages(choice.value) })
+	}
+	a.round(margin, 495, space, 267, 30, mist)
+	for i, row := range a.lines(tr("Shall we meet at the café by the station tomorrow?"), size, space-80) {
+		a.text(margin+40, 578+i*(size+14), size, row)
+	}
+	a.fill(margin, 820, space, 2, light)
+	caption := tr("Keep drafts after closing the app, in the encrypted copy.")
+	if a.vault == nil {
+		caption = tr("Requires Save offline in Settings.")
+	}
+	a.settingSwitch(873, tr("Save drafts offline"), caption, "lock", a.db.KeepDrafts, a.toggleDraftStorage)
+	for i, line := range []string{
+		tr("Back keeps one draft per conversation. The trash icon discards it."),
+		tr("Drafts stay on this Kindle. They are never sent automatically."),
+		tr("Tap the lightning bolt while writing for quick replies."),
+	} {
+		a.label(margin, 1100+i*62, 29, line, secondary)
+	}
 	a.settingsFooter()
 }
 

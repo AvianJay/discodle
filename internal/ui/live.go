@@ -121,6 +121,9 @@ func (a *App) setLiveEnabled(on bool) {
 // Flush coalesced vault writes before hiding, exiting, or switching accounts.
 func (a *App) PauseUpdates() {
 	a.hangUp()
+	if a.db.KeepDrafts && (a.screen == "compose" || a.screen == "phrases" || a.screen == "phraseEdit") && a.putDraft(false) {
+		a.save()
+	}
 	a.pauseLive()
 }
 
@@ -160,7 +163,7 @@ func (a *App) LiveEvents() <-chan client.LiveEvent {
 		switch a.screen {
 		case "guilds", "channels", "messages", "settings", "connection", "lists", "compose", "detail", "alerts", "notify",
 			"chat", "place", "zones", "profile", "info", "pins", "post", "command", "argument", "choice", "apps",
-			"call", "voiceSet", "headsets":
+			"call", "voiceSet", "headsets", "phrases", "phraseEdit", "reading":
 		default:
 			if a.voice.call == nil {
 				return nil

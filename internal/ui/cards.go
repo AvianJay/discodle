@@ -195,7 +195,7 @@ func compact(m *client.Message) *peek {
 // The start of a post, long enough for four lines of the narrowest text.
 const snippetRunes = 1500
 
-func (p *paper) snippet(m client.Message) chatLine {
+func (a *App) snippet(m client.Message) chatLine {
 	card := compact(&m)
 	body := m.Content
 	if m.Flags&client.FlagComponentsV2 != 0 {
@@ -212,19 +212,25 @@ func (p *paper) snippet(m client.Message) chatLine {
 	if cut {
 		rs = rs[:snippetRunes]
 	}
-	rows := p.markdown(&m, string(rs), textSize, chatW, 5, false)
-	if cut || len(rows) > 4 {
-		if len(rows) > 4 {
-			rows = rows[:4]
-		}
-		if len(rows) > 0 {
-			p.trail(&rows[len(rows)-1], chatW-73)
-		}
-	}
+	size := a.messageSize()
+	rows := a.markdown(&m, string(rs), size, chatW, 5, false)
 	if len(rows) == 0 && card == nil {
-		rows = []mdRow{{size: textSize, runs: []span{{text: tr("Open this message in Discord")}}}}
+		rows = []mdRow{{size: size, runs: []span{{text: tr("Open this message in Discord")}}}}
 	}
-	return chatLine{body: rows, card: card, hasBar: len(m.Reactions) > 0 || hasFiles(&m), whisper: m.Flags&client.FlagEphemeral != 0}
+	line := chatLine{body: rows[:min(4, len(rows))], card: card, hasBar: len(m.Reactions) > 0 || hasFiles(&m), whisper: m.Flags&client.FlagEphemeral != 0}
+	// Even four rows of large emoji over a poll must fit on their own
+	// page, including the date and the voice controls.
+	room := a.chatFloor() - chatTop - dayGap - nameGap - 14
+	if m.Reply != nil || invoked(&m) {
+		room -= headGap
+	}
+	for len(line.body) > 1 && line.height() > room {
+		line.body = line.body[:len(line.body)-1]
+	}
+	if n := len(line.body); n > 0 && (cut || n < len(rows)) {
+		a.trail(&line.body[n-1], chatW-2*line.body[n-1].size)
+	}
+	return line
 }
 
 // trail ends a line with an ellipsis, after making room for it.

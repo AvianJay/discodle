@@ -23,12 +23,18 @@ type composer struct {
 	pickPage    int
 	scroll      int // first visible line of a long text
 	found       memberSearch
+	confirmDrop bool
+	replaceOld  bool
 }
 
 // stand is a readable name in the text and the mention it stands for. It
 // counts for as long as the text still contains it. Only names from the list
 // are ever turned into a mention that notifies someone.
-type stand struct{ text, wire, user, role string }
+type stand struct {
+	Text, Wire string
+	User       string `json:",omitempty"`
+	Role       string `json:",omitempty"`
+}
 
 type memberSearch struct {
 	name, nonce string
@@ -52,7 +58,7 @@ func (a *App) writeNew(reply string) {
 		return
 	}
 	a.clearDraft()
-	a.reply = reply
+	a.resumeDraft(reply)
 	a.move("compose")
 	a.edit("draft")
 }
@@ -60,7 +66,7 @@ func (a *App) writeNew(reply string) {
 func (a *App) mentionTo(u client.User) {
 	a.writeNew("")
 	if a.screen == "compose" {
-		a.insertStand(stand{text: "@" + u.Display(), wire: "<@" + u.ID + ">", user: u.ID})
+		a.insertStand(stand{Text: "@" + u.Display(), Wire: "<@" + u.ID + ">", User: u.ID})
 	}
 }
 
@@ -73,22 +79,22 @@ func (a *App) editPost(m client.Message) {
 	a.clearDraft()
 	a.selected, a.editing = m, m.ID
 	a.draft = atomAnywhere.ReplaceAllStringFunc(m.Content, func(raw string) string {
-		s := stand{wire: raw}
+		s := stand{Wire: raw}
 		id := strings.Trim(raw, "<@!&#>")
 		switch {
 		case strings.HasPrefix(raw, "<@&"):
-			s.text, s.role = a.mention(&m, raw), id
+			s.Text, s.Role = a.mention(&m, raw), id
 		case strings.HasPrefix(raw, "<@"):
-			s.text, s.user = a.mention(&m, raw), id
+			s.Text, s.User = a.mention(&m, raw), id
 		case strings.HasPrefix(raw, "<#"):
-			s.text = a.mention(&m, raw)
+			s.Text = a.mention(&m, raw)
 		default:
-			s.text = ":" + strings.Split(raw, ":")[1] + ":"
+			s.Text = ":" + strings.Split(raw, ":")[1] + ":"
 		}
 		if !slices.Contains(a.labels, s) {
 			a.labels = append(a.labels, s)
 		}
-		return s.text
+		return s.Text
 	})
 	if text, _ := a.wire(); text != m.Content {
 		a.draft, a.labels = m.Content, nil
@@ -108,23 +114,23 @@ func (a *App) wire() (string, client.Pings) {
 	for text != "" {
 		var best stand
 		for _, l := range a.labels {
-			if len(l.text) > len(best.text) && strings.HasPrefix(text, l.text) && apart(before, l.text, text[len(l.text):]) {
+			if len(l.Text) > len(best.Text) && strings.HasPrefix(text, l.Text) && apart(before, l.Text, text[len(l.Text):]) {
 				best = l
 			}
 		}
-		if best.text == "" {
+		if best.Text == "" {
 			c, n := utf8.DecodeRuneInString(text)
 			out.WriteString(text[:n])
 			text, before = text[n:], c
 			continue
 		}
-		out.WriteString(best.wire)
-		text, before = text[len(best.text):], '>'
-		if best.user != "" {
-			pings.Users = append(pings.Users, best.user)
+		out.WriteString(best.Wire)
+		text, before = text[len(best.Text):], '>'
+		if best.User != "" {
+			pings.Users = append(pings.Users, best.User)
 		}
-		if best.role != "" {
-			pings.Roles = append(pings.Roles, best.role)
+		if best.Role != "" {
+			pings.Roles = append(pings.Roles, best.Role)
 		}
 	}
 	return out.String(), pings
@@ -139,13 +145,18 @@ func apart(before rune, name, after string) bool {
 	return !(word(before) && (word(first) || first == '@' || first == '#')) && !(word(last) && after != "" && word(next))
 }
 
-func (a *App) insertStand(s stand) {
+func (a *App) insertStand(s stand) bool {
+	before := a.labels
 	if !slices.Contains(a.labels, s) {
 		// Two people can go by one name. The one picked last is meant.
-		a.labels = slices.DeleteFunc(a.labels, func(old stand) bool { return old.text == s.text })
+		a.labels = slices.DeleteFunc(slices.Clone(before), func(old stand) bool { return old.Text == s.Text })
 		a.labels = append(a.labels, s)
 	}
-	a.add(s.text + " ")
+	if !a.add(s.Text + " ") {
+		a.labels = before
+		return false
+	}
+	return true
 }
 
 func (a *App) postLength() int {
@@ -171,6 +182,7 @@ func (a *App) post() {
 				}
 				return
 			}
+			a.removeDraft(id)
 			a.clearDraft()
 			a.page, a.archive, a.cursors = 0, nil, nil
 			a.offline = false
@@ -330,14 +342,18 @@ func (a *App) textBox(x, foot, width, limit int, placeholder string) (top int) {
 	return top
 }
 
-func (a *App) closeCompose() {
-	a.clearDraft()
-	a.move("messages")
-}
-
 func (a *App) compose() {
+	if a.confirmDrop || a.replaceOld {
+		a.draftDecision()
+		return
+	}
 	a.chatHeader(a.closeCompose)
-	a.label(853, 84, 27, fmt.Sprintf("%d / %d", a.postLength(), textLimit), secondary)
+	if a.editing == "" && (a.draft+a.tail != "" || a.ime.Preedit() != "" || a.draftFor(a.room.ID) != nil) {
+		a.tool("trash", 620, 73, 42, func() { a.confirmDrop = true })
+	}
+	a.tool("bolt", 737, 73, 44, a.openPhrases)
+	count := fmt.Sprintf("%d / %d", a.postLength(), textLimit)
+	a.label(1027-a.width(count, 27), 84, 27, count, secondary)
 	picks := a.picks()
 	limit := boxLines
 	if len(picks) > 0 || a.loadingPicks() {

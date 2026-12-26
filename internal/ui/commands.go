@@ -347,8 +347,8 @@ func (a *App) argumentView() {
 			a.center(536, 480, 31, tr("No matches"), secondary)
 		}
 		a.pickList(list, top, bottom, func(p pick) {
-			if v, ok := o.Encode(strings.Trim(p.stand.wire, "<@&#>")); ok {
-				a.setArgument(v, p.stand.text)
+			if v, ok := o.Encode(strings.Trim(p.stand.Wire, "<@&#>")); ok {
+				a.setArgument(v, p.stand.Text)
 			}
 		})
 	case len(s.advice) > 0:
